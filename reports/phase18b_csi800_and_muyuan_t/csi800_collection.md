@@ -1,5 +1,19 @@
 # Phase 18B 中证 500/800 采集验收
 
+## Phase 18B.2 托管续采
+
+托管程序一次运行一批 `--collect`，沿用原始凭证和采集器的单写锁。批次达到预算后正常接续。遇到 429 时尊重 `Retry-After`，按连续受限次数增加冷却，并上调请求间隔。连续两个到达预算且传输失败率不高于 5% 的批次逐步恢复速度。默认单路 220 次一批，初始间隔 13.5 秒，间隔范围 4–30 秒。冷却截止、批次数和数据进度随状态落盘。
+
+从 Phase 18B 工作树运行下列命令。最后一批确认采齐后，托管程序依次运行离线编译、验收和研究。每一步通过后才进入下一步。
+
+```powershell
+python -B -X utf8 scripts/run_phase18b_csi800_supervisor.py --run --settings-root ../ashare-leader-rotation
+python -B -X utf8 scripts/run_phase18b_csi800_supervisor.py --status
+python -B -X utf8 scripts/run_phase18b_csi800_supervisor.py --stop
+```
+
+`--status` 读取 `data/pit_phase18b/raw/supervisor/status.json`。单股 ETA 来自采集器的 `collection_progress.json`。`--stop` 请求在批次边界或冷却期间停止，保留续采凭证和冷却截止时间。
+
 ## 续采检查点
 
 冻结期成分验收覆盖至 2026-11-20，2026-10 月末截面在 11 月首个交易日生效。11 月归档空表单独记录。冻结月空表编译、凭证核验、限流停机及权益入账均有零 HTTP 回归用例。

@@ -989,7 +989,7 @@
     "muyuan_t_summary.csv": "5517117c7cbaf9d036d01ef4188cfccc964d2008dafa78c0654f9efc518b75c6",
     "muyuan_t_trades.csv": "1a0dff679e26d231e8f0e8afc4ff64fedf42aa9c9ec52e1a613bf3c7fe186ace",
     "phase18b_verdict.json": "41ad603e5e9d206d7020d81b56a7976b3e1eb2fdb3c5b560ea5c25ef11f67836",
-    "csi800_collection.md": "dd38244dabbfecdea5ccd39de79bd9ced18015a2e8abe91189f1a3ee396c4fb0",
+    "csi800_collection.md": "cd13dadea696969f8e64c591a02c5c926a425aa11c7550cc42b210616d296043",
     "muyuan_flow_divergence_summary.csv": "9ad8d823a806d2e6ded8c45ed26276c9566dbb4dcdde6d8d8326253dfd2b25fe",
     "muyuan_flow_2026_waves.csv": "210187136b000fadd90f8879292be857e8e041c7e456d6926b19f212e44df4d2",
     "muyuan_flow_divergence_report.md": "acd3f0dd81cea1475572558559051b7df56bd6e79ce8893b8259c629bc1465d8",
@@ -2003,5 +2003,19 @@
       "market_http_requests": 0,
       "evaluation_completed": false
     }
+  },
+  "phase18b2": {
+    "protected_paths_verified": 426,
+    "market_http_requests_in_tests": 0,
+    "optimized_start_interval_seconds": 13.5,
+    "min_interval_seconds": 4,
+    "max_interval_seconds": 30,
+    "batch_budget": 220,
+    "control_status": "data/pit_phase18b/raw/supervisor/status.json",
+    "gate_exit_codes": {
+      "scripts/check_integrity.py": 0,
+      "phase18b_and_phase18b2_unittest": 0
+    },
+    "tests": 36
   }
 }

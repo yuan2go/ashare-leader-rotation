@@ -105,7 +105,7 @@ class Provider:
             body = json.loads(decoded)
             if body["code"] != 0:
                 code = body["code"]
-                if code == 429:
+                if code == 429 or code == "429":
                     raise self.limited(headers)
                 raise ProviderFailure(f"服务拒绝，代码 {code}" if type(code) is int else "服务拒绝")
             data = body["data"]
