@@ -1,0 +1,48 @@
+{
+  "verdict": "ALERT_ONLY_NO_AUTO_T",
+  "is_selected_top": "TOP_RIGHT_ATR2",
+  "is_selected_bottom": "BOT_OVERSOLD_STRICT",
+  "oos_excess_cagr_pp": 0.651960911162508,
+  "oos_drawdown_improvement_pp": 1.4121232142556934,
+  "drawdown_p_upper": 0.029850746268656716,
+  "drawdown_block_sessions": 20,
+  "drawdown_permutations": 200,
+  "significant_dd_improvement_min_pp": 2,
+  "significant_dd_p_upper_max": 0.1,
+  "passes_oos_economic_gate": true,
+  "passes_portability_by_signal": {
+    "TOP_LEFT_OVERHEAT": true,
+    "BOT_OVERSOLD_STRICT": false
+  },
+  "portability": {
+    "TOP_LEFT_OVERHEAT": {
+      "IS": {
+        "testable": 10,
+        "expected_direction": 6,
+        "median_excess_pp": -1.054432251132512,
+        "passes": true
+      },
+      "OOS": {
+        "testable": 10,
+        "expected_direction": 7,
+        "median_excess_pp": -2.564457343342902,
+        "passes": true
+      }
+    },
+    "BOT_OVERSOLD_STRICT": {
+      "IS": {
+        "testable": 10,
+        "expected_direction": 9,
+        "median_excess_pp": 1.409282893625591,
+        "passes": true
+      },
+      "OOS": {
+        "testable": 5,
+        "expected_direction": 5,
+        "median_excess_pp": 3.031882260535116,
+        "passes": false
+      }
+    }
+  },
+  "market_http_requests": 0
+}

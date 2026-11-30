@@ -1,0 +1,146 @@
+{
+  "status": "completed",
+  "retrieved_at_utc": "2026-11-30T17:27:10.175514+00:00",
+  "market_http_requests": 5,
+  "request_interval_seconds": 2.0,
+  "max_requests": 8,
+  "feeds": {
+    "tmt_twincome": {
+      "params": {},
+      "status": "provider_rejected",
+      "provider_code": 50101,
+      "attempts": [
+        {
+          "params": {},
+          "status": "provider_rejected",
+          "provider_code": 50101,
+          "batch_retrieved_at_utc": "2026-11-30T17:27:10.175514+00:00"
+        },
+        {
+          "params": {
+            "date": "202610"
+          },
+          "status": "provider_rejected",
+          "provider_code": 50101,
+          "batch_retrieved_at_utc": "2026-11-30T17:29:18.097892+00:00"
+        }
+      ]
+    },
+    "fut_wsr": {
+      "params": {
+        "trade_date": "20261120"
+      },
+      "status": "sample_returned",
+      "provider_code": 0,
+      "rows": 1500,
+      "fields": [
+        "trade_date",
+        "symbol",
+        "fut_name",
+        "warehouse",
+        "pre_vol",
+        "vol",
+        "vol_chg",
+        "unit"
+      ],
+      "completeness": {
+        "date": {
+          "present": true,
+          "nonempty_rows": 1500
+        },
+        "product": {
+          "present": true,
+          "nonempty_rows": 1500
+        },
+        "warehouse_quantity": {
+          "present": true,
+          "nonempty_rows": 1442
+        }
+      },
+      "product_rows": {
+        "CU": 41,
+        "AL": 36,
+        "LH": 8
+      }
+    },
+    "sge_daily": {
+      "params": {
+        "trade_date": "20261120"
+      },
+      "status": "sample_returned",
+      "provider_code": 0,
+      "rows": 41,
+      "fields": [
+        "ts_code",
+        "trade_date",
+        "close",
+        "open",
+        "high",
+        "low",
+        "price_avg",
+        "change",
+        "pct_change",
+        "vol",
+        "amount",
+        "oi",
+        "settle_vol",
+        "settle_dire"
+      ],
+      "completeness": {
+        "date": {
+          "present": true,
+          "nonempty_rows": 41
+        },
+        "contract": {
+          "present": true,
+          "nonempty_rows": 41
+        },
+        "close": {
+          "present": true,
+          "nonempty_rows": 36
+        }
+      },
+      "product_rows": {}
+    },
+    "fx_daily": {
+      "params": {
+        "trade_date": "20261120",
+        "ts_code": "USDCNH.FXCM"
+      },
+      "status": "sample_returned",
+      "provider_code": 0,
+      "rows": 1,
+      "fields": [
+        "ts_code",
+        "trade_date",
+        "bid_open",
+        "bid_close",
+        "bid_high",
+        "bid_low",
+        "ask_open",
+        "ask_close",
+        "ask_high",
+        "ask_low",
+        "tick_qty"
+      ],
+      "completeness": {
+        "date": {
+          "present": true,
+          "nonempty_rows": 1
+        },
+        "pair": {
+          "present": true,
+          "nonempty_rows": 1
+        },
+        "closing_quote": {
+          "present": true,
+          "nonempty_rows": 1
+        }
+      },
+      "product_rows": {
+        "USDCNH": 1
+      }
+    }
+  },
+  "finished_at_utc": "2026-11-30T17:29:18.097892+00:00"
+}
