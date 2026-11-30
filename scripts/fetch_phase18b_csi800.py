@@ -2,12 +2,14 @@
 """Explicit network boundary for Phase 18B. Compile and verify always run offline."""
 
 import argparse
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from http.client import HTTPException
 import json
 import math
 from pathlib import Path
 import sys
+from threading import Lock
 import time
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener
@@ -43,6 +45,7 @@ class Provider:
         self.clock, self.pause = clock, pause
         self.budget, self.interval = budget, interval
         self.requests, self.minimum = 0, None
+        self.dispatch_lock = Lock()
         # The first dispatch also waits, including a restart immediately after a budget stop.
         self.last = self.clock()
 
@@ -54,23 +57,24 @@ class Provider:
                 return cached
         except ds.Missing:
             pass
-        if self.requests >= self.budget:
-            raise BudgetReached
-        if not self.client.configured:
-            raise ProviderFailure("本地采集配置不完整")
-        secrets = (self.client._token, self.client._url)
-        wire = json.dumps(dict(api_name=api, params=params, fields=",".join(fields), token=secrets[0])).encode()
-        req = Request(secrets[1], data=wire, headers={"Content-Type": "application/json", "Accept": "application/json"},
-                      method="POST")
-        now = self.clock()
-        while now - self.last < self.interval:
-            self.pause(self.interval - (now - self.last))
+        with self.dispatch_lock:
+            if self.requests >= self.budget:
+                raise BudgetReached
+            if not self.client.configured:
+                raise ProviderFailure("本地采集配置不完整")
+            secrets = (self.client._token, self.client._url)
+            wire = json.dumps(dict(api_name=api, params=params, fields=",".join(fields), token=secrets[0])).encode()
+            req = Request(secrets[1], data=wire,
+                          headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST")
             now = self.clock()
-        if self.requests:
-            delta = now - self.last
-            self.minimum = delta if self.minimum is None else min(self.minimum, delta)
-        self.last = now
-        self.requests += 1
+            while now - self.last < self.interval:
+                self.pause(self.interval - (now - self.last))
+                now = self.clock()
+            if self.requests:
+                delta = now - self.last
+                self.minimum = delta if self.minimum is None else min(self.minimum, delta)
+            self.last = now
+            self.requests += 1
         try:
             with self.transport(req, timeout=30) as response:
                 raw = response.read()
@@ -115,6 +119,7 @@ def collect(args):
     previous = ds.status(args.output).get("total_dispatched", 0)
     state = "collection_complete"
     errors = []
+    terminal_archive = None
 
     def attempt(api, key, fetch):
         try:
@@ -127,9 +132,11 @@ def collect(args):
 
     try:
         for month, expected, _, params in ds.month_requests(days):
-            def index_get(api, arguments, fields):
-                return provider.get(api, arguments, fields, refresh_empty=expected is None)
-            frame = attempt("index_weight", month, lambda: ds.dated(index_get, "index_weight", params, pit.WEIGHT))
+            if expected is None:
+                # The last calendar month has no effective date inside the replay.
+                continue
+            frame = attempt("index_weight", month, lambda: ds.dated(
+                provider.get, "index_weight", params, pit.WEIGHT))
             if frame:
                 progress["index_months"] += 1
         financial = []
@@ -143,8 +150,7 @@ def collect(args):
         if membership is not None:
             progress["effective_index_months"] = sum(bool(r["effective"]) for r in membership[1].values())
             terminal_month = days[-1][:6]
-            if not membership[1][terminal_month]["raw"]:
-                errors.append(dict(api="index_weight", task=terminal_month, issue="冻结月归档快照未公布"))
+            terminal_archive = dict(month=terminal_month, **membership[1][terminal_month])
             rows = ds.csv_rows(csi300)
             merged, _ = ds.combine_membership(rows, membership[0])
             codes = sorted({r["con_code"] for r in merged if r["effective_from_date"]})
@@ -157,27 +163,41 @@ def collect(args):
             references = ds.phase13_dates(ROOT)
             checks = {r["ts_code"] for r in financial if (r["ts_code"], r["end_date"]) not in references
                       and r["ann_date"] <= ds.FREEZE}
-            for code in codes:
+            def collect_stock(code):
+                price_complete = flow_complete = statements_complete = False
                 record = catalog.get(code)
                 if record is None:
                     record = attempt("stock_basic", code, lambda: ds.instruments(provider.get, code))
                     if record is None:
-                        continue
-                    complete = True
+                        return False, False, False
+                    price_complete = True
                     for api, fields in pit.APIS.items():
                         params = pit.stock_request(api, record, days)
                         query = ds.paged if api == "dividend" else ds.dated
                         rows = attempt(api, code, lambda: query(provider.get, api, params, fields))
-                        complete &= rows is not None
-                    progress["incremental_prices"] += complete
+                        price_complete &= rows is not None
                 params = pit.stock_request("moneyflow", record, days)
                 rows = attempt("moneyflow", code, lambda: ds.dated(provider.get, "moneyflow", params, ds.FLOW))
-                progress["moneyflow_stocks"] += rows is not None
+                flow_complete = rows is not None
                 if code in checks:
                     income = attempt("income", code, lambda: ds.statement_rows(provider.get, code, "income", ds.INCOME))
                     balance = attempt("balancesheet", code, lambda: ds.statement_rows(
                         provider.get, code, "balancesheet", ds.BALANCE))
-                    progress["statement_stocks"] += income is not None and balance is not None
+                    statements_complete = income is not None and balance is not None
+                return price_complete, flow_complete, statements_complete
+
+            fields = ("incremental_prices", "moneyflow_stocks", "statement_stocks")
+            with ThreadPoolExecutor(args.workers) as pool:
+                queue = iter(codes)
+                pending = {pool.submit(collect_stock, next(queue)) for _ in range(min(len(codes), args.workers))}
+                while pending:
+                    done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                    for result in done:
+                        for name, completed in zip(fields, result.result(), strict=True):
+                            progress[name] += completed
+                        code = next(queue, None)
+                        if code is not None:
+                            pending.add(pool.submit(collect_stock, code))
     except BudgetReached:
         state = "request_budget_reached"
     except ProviderFailure as exc:
@@ -187,7 +207,7 @@ def collect(args):
         state = "collection_incomplete"
     report = dict(status=state, market_http_requests=provider.requests, request_budget=args.max_requests,
                   total_dispatched=previous + provider.requests, minimum_dispatch_interval=provider.minimum,
-                  progress=progress, failures=errors)
+                  progress=progress, terminal_archive=terminal_archive, failures=errors)
     ds.write_status(args.output, **report)
     print(json.dumps(report, ensure_ascii=False))
     return 0 if state == "collection_complete" else 2
@@ -201,6 +221,8 @@ def main(argv=None):
     mode.add_argument("--verify-only", action="store_true")
     parser.add_argument("--max-requests", type=int, default=180)
     parser.add_argument("--rate-interval", type=float, default=INTERVAL)
+    parser.add_argument("--workers", type=int, choices=range(1, 5), default=1,
+                        help="collect stock responses concurrently under one shared dispatch interval")
     parser.add_argument("--output", type=Path, default=ROOT / "data/pit_phase18b")
     parser.add_argument("--signed", type=Path, default=ROOT / "data/pit_csi300/compiled")
     parser.add_argument("--settings-root", type=Path, default=ROOT)

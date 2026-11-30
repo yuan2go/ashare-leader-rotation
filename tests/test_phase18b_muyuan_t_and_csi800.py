@@ -1,6 +1,7 @@
 
 """Offline Phase 18B checks for causal features, market mechanics and release evidence."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, timedelta
@@ -251,6 +252,22 @@ class CollectorTests(Offline):
             self.assertNotIn(self.token.encode(), payload)
             self.assertNotIn(self.endpoint.encode(), payload)
 
+    def test_stock_workers_share_dispatch_interval_and_hard_budget(self):
+        def query(i):
+            try:
+                return provider.get("moneyflow", dict(start_date="20230101", end_date="20230101",
+                                                      ts_code=f"{i:06d}.SZ"), ("ts_code", "trade_date"))
+            except BudgetReached:
+                return None
+
+        provider = self.provider(5)
+        with ThreadPoolExecutor(4) as workers:
+            outcomes = list(workers.map(query, range(10)))
+        self.assertEqual(sum(result is not None for result in outcomes), 5)
+        self.assertEqual(provider.requests, 5)
+        self.assertEqual(len(self.dispatch), 5)
+        self.assertGreaterEqual(provider.minimum, 1.15)
+
     def test_financial_full_page_fetches_the_next_offset(self):
         period = "20251231"
         first = [dict.fromkeys(ds.FINANCE, "") | {"end_date": period, "ts_code": f"{symbol:06d}.SZ"}
@@ -282,6 +299,54 @@ class CollectorTests(Offline):
         self.assertEqual(audit["202610"]["excluded_star"], 1)
         self.assertEqual(audit["202611"]["status"], "unpublished")
         self.assertEqual({r["effective_from_date"] for r in rows}, {"20261102"})
+
+    def test_freeze_panel_verifies_with_empty_november_archive(self):
+        days = ["20261030", "20261102", "20261120"]
+        csi300, csi500 = "000001.SZ", "000002.SZ"
+        codes = [csi300, csi500]
+        signed = self.root / "signed"
+        signed.mkdir()
+        (signed / "pit_manifest.json").write_text("{}", encoding="utf-8")
+        source = self.root / ds.EARNINGS
+        source.parent.mkdir(parents=True)
+        source.write_text("fixture", encoding="utf-8")
+        rows = [dict(index_code=ds.pit.INDEX, trade_date=days[0], con_code=csi300, weight="100",
+                     effective_from_date=days[1])]
+        ds.pit.atomic(signed / "pit_membership_monthly.csv", ds.pit.csv_bytes(ds.pit.MEMBERSHIP, rows))
+        catalog = {code: dict.fromkeys(ds.pit.CATALOG, "") | {
+            "ts_code": code, "symbol": code[:6], "list_date": "20150101", "market": "主板"} for code in codes}
+        ds.pit.atomic(signed / "pit_universe_catalog.csv", ds.pit.csv_bytes(ds.pit.CATALOG, catalog.values()))
+        checked = {code: dict(open_days=3, interface_rows={}) for code in codes}
+        panel = dict(dates=np.array(days), codes=codes, manifest=dict(stock_checks=checked, calendar_sha256="fixture"),
+                     corporate_actions=dict.fromkeys(codes, {}))
+        panel.update({f: np.ones((3, 2)) for fields in ds.pit.PANEL_FIELDS.values() for f in fields})
+        panel.update({flag: np.ones((3, 2), dtype=bool) for flag in ds.pit.PANEL_FLAGS})
+
+        def save(api, params, fields, rows):
+            self.archive.write(api, params, fields, dict(fields=list(fields), items=rows), "fixture", ())
+
+        prior = [[ds.CSI500, days[0], csi500, ".2"]]
+        prior += [[ds.CSI500, days[0], f"{688000+i}.SH", ".2"] for i in range(1, 500)]
+        for _, expected, _, params in ds.month_requests(days):
+            save("index_weight", params, ds.pit.WEIGHT, prior if expected else [])
+        period = "20260930"
+        save("fina_indicator_vip", {"period": period}, ds.FINANCE,
+             [[c, "20261028", period, *([1] * 7), "0"] for c in codes])
+        for code in codes:
+            save("moneyflow", ds.pit.stock_request("moneyflow", catalog[code], days), ds.FLOW,
+                 [[code, d, *([1] * 9)] for d in days])
+        references = {(c, period): "20261028" for c in codes}
+        with (patch.object(ds.pit, "market_days", return_value=days),
+              patch.object(ds.pit, "load_pit_snapshot", return_value=panel),
+              patch.object(ds, "PERIODS", (period,)),
+              patch.object(ds, "phase13_dates", return_value=references)):
+            coverage = ds.compile_dataset(self.root, self.root, signed)
+        self.assertEqual(coverage["memberships"]["effective_complete"], 1)
+        self.assertFalse(coverage["memberships"]["terminal_snapshot_available"])
+        self.assertEqual(ds.verify(self.root / "compiled", verify_receipts=True)["status"], "verified")
+        with np.load(self.root / "compiled" / ds.PANEL, allow_pickle=False) as compiled:
+            np.testing.assert_array_equal(compiled["is_csi500_pit"][-1], [False, True])
+            np.testing.assert_array_equal(compiled["is_csi800_pit"][-1], [True, True])
 
     def test_echoed_credentials_and_disallowed_api_fail_before_persistence(self):
         @contextmanager

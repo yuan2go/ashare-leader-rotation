@@ -175,7 +175,13 @@ def membership_rows(get, days, *, allow_unpublished_terminal=False):
     rows = []
     counts = {}
     for month, expected, effective, args in month_requests(days):
-        snapshot = dated(get, "index_weight", args, pit.WEIGHT)
+        try:
+            snapshot = dated(get, "index_weight", args, pit.WEIGHT)
+        except Missing:
+            if expected is not None or not allow_unpublished_terminal:
+                raise
+            counts[month] = dict(observed=None, effective=None, raw=0, excluded_star=0, status="not_collected")
+            continue
         by_day = defaultdict(list)
         for row in snapshot:
             day = pit.stamp(row["trade_date"])
@@ -400,6 +406,7 @@ def compile_dataset(repo, output, signed_dir):
                 lo = builder.day_index[effective]
                 hi = np.searchsorted(builder.arrays["dates"], effective[:6] + "32")
                 mask[lo:hi, builder.code_index[c]] = True
+        pit.require(mask[-1].any(), f"{key} 冻结日缺生效成分")
         builder.arrays[key] = mask
     builder.arrays["mainboard"] = np.asarray([catalog[c]["board"] == "主板" if "board" in catalog[c]
                                             else pit.board(c, catalog[c]["market"]) == "主板" for c in codes])
@@ -455,7 +462,6 @@ def compile_dataset(repo, output, signed_dir):
                     moneyflow=dict(member_open_rows=int(active.sum()), complete_member_open_rows=covered,
                                    missing_fraction=1 - covered / int(active.sum())),
                     stock_issues=0, etf_issues=None, production_replay=False)
-    pit.require(terminal_published, "冻结月 CSI500 归档快照未公布，不能签发完整编译清单")
     for filename, arrays in ((PANEL, builder.arrays), (FINANCIALS, finance_arrays), (MONEYFLOW, flow)):
         save_npz(dest / filename, arrays)
     pit.write_json(dest / pit.ACTIONS_FILE, builder.actions)
