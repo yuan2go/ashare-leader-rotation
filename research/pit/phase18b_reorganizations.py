@@ -9,8 +9,10 @@ from research.pit import pit_dataset as pit
 
 DATA = Path("data/verified/phase18b_reorganizations.json")
 COMPENSATION = Path("data/verified/phase18b_pre_membership_compensation.json")
+INITIAL_SUSPENSIONS = Path("data/verified/phase18b_initial_suspensions.json")
 ACTION = "VERIFIED_PHASE18B_REORGANIZATION"
 COMPENSATION_ACTION = "VERIFIED_PHASE18B_PRE_MEMBERSHIP_COMPENSATION"
+SUSPENSION_ACTION = "VERIFIED_PHASE18B_INITIAL_LISTING_SUSPENSION"
 
 
 def load_evidence(repo, spec=DATA):
@@ -141,3 +143,31 @@ def isolate_pre_membership_compensation(frames, evidence, days, first_member, ra
     pit.require(expected and seen == Counter(expected.keys()), "业绩补偿底稿未精确匹配本次回包")
     frames["dividend"] = kept
     return documents
+
+
+def restore_initial_suspension(item, frames, evidence, days, first_member, raw_dir):
+    """Apply official no-trading sessions without filling any price or volume."""
+    sources = verified_documents(evidence["documents"], raw_dir)
+    start, resume = (pit.stamp(evidence[key]) for key in ("suspended_from", "resume_date"))
+    notice = pit.stamp(evidence["resume_announcement"])
+    pending = [d for d in days if d < resume]
+    pit.require(item["ts_code"] == evidence["ts_code"] and item["list_date"] < start <= days[0]
+                and start < notice <= resume < first_member and resume in days and pending
+                and min((r["trade_date"] for r in frames["daily"]), default=None) == resume,
+                "暂停上市公告区间与行情或首次成分日不符")
+    explicit = pit.suspended_days(frames["suspend_d"], item["ts_code"])
+    added = [d for d in pending if d not in explicit]
+    reference = pit.number(evidence["resume_reference"], "resume_reference")
+    opens = [r for r in frames["daily"] if r["trade_date"] == resume]
+    bounds = [r for r in frames["stk_limit"] if r["trade_date"] == resume]
+    pit.require(len(opens) == len(bounds) == 1, "恢复上市首日缺行情或有重复回包")
+    opening, limits = opens[0], bounds[0]
+    identity = pit.digest(pit.csv_bytes(pit.APIS["stk_limit"], [limits]))
+    pit.require(reference == pit.number(opening["pre_close"], "daily_pre_close")
+                == pit.number(limits["pre_close"], "limit_pre_close") > 0
+                and identity == evidence["unlimited_vendor_row_sha256"], "恢复上市参考价或涨跌停回包不符")
+    frames["suspend_d"].extend(dict(ts_code=item["ts_code"], trade_date=d, suspend_type="S", suspend_timing="")
+                               for d in added)
+    frames["stk_limit"] = [dict(r, up_limit="", down_limit="") if r["trade_date"] == resume else r
+                           for r in frames["stk_limit"]]
+    return added, sources

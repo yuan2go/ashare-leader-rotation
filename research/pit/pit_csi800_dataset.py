@@ -483,7 +483,7 @@ def supplement_alias_limits(get, item, days, spec, raw_dir, frames, audit):
 
 
 def one_stock(get, item, days, audit, overrides, *, evidence=None, alias=None,
-              pre_member_compensation=None, source_hashes=None):
+              pre_member_compensation=None, initial_suspension=None, source_hashes=None):
     frames = {}
     for api, fields in pit.APIS.items():
         args = pit.stock_request(api, item, days)
@@ -498,6 +498,15 @@ def one_stock(get, item, days, audit, overrides, *, evidence=None, alias=None,
         fields = pit.APIS[api]
         request = pit.stock_request(api, item, days)
         overrides.store.save(pit.stock_key(api, item["ts_code"]), fields, request, frames[api], "phase18b_receipts")
+    if initial_suspension is not None:
+        notice, first_member = initial_suspension
+        added, used = reorg.restore_initial_suspension(item, frames, notice, days, first_member,
+                                                      overrides.store.root / "raw")
+        if source_hashes is not None:
+            source_hashes.update(used)
+        audit.append(pit.audit_row(item["ts_code"], reorg.SUSPENSION_ACTION, days[0],
+                                  days[days.index(notice["resume_date"]) - 1], len(added),
+                                  first_effective=first_member, official_evidence=notice))
     if pre_member_compensation is not None:
         terms, first_member = pre_member_compensation
         used = reorg.isolate_pre_membership_compensation(frames, terms, days, first_member, overrides.store.root / "raw")
@@ -567,6 +576,7 @@ def compile_dataset(repo, output, signed_dir):
     issues = []
     reorganizations, reorg_manifest_sha = reorg.load_evidence(repo)
     compensation, compensation_manifest_sha = reorg.load_evidence(repo, reorg.COMPENSATION)
+    suspensions, suspension_manifest_sha = reorg.load_evidence(repo, reorg.INITIAL_SUSPENSIONS)
     aliases, alias_manifest_sha = load_aliases(repo)
     review_sources = {}
     override_store = pit.Store(output)
@@ -574,10 +584,12 @@ def compile_dataset(repo, output, signed_dir):
     for c in sorted(incremental):
         try:
             catalog[c] = market_catalog[c] if c in market_catalog else instruments(get, c)
-            observations, audit = one_stock(get, catalog[c], days, reconciliation, overrides,
-                                            evidence=reorganizations.get(c), alias=aliases.get(c),
-                                            pre_member_compensation=(compensation[c], first_membership[c]) if c in compensation else None,
-                                            source_hashes=review_sources)
+            first_member = first_membership[c]
+            observations, audit = one_stock(
+                get, catalog[c], days, reconciliation, overrides, evidence=reorganizations.get(c),
+                alias=aliases.get(c), source_hashes=review_sources,
+                pre_member_compensation=(compensation[c], first_member) if c in compensation else None,
+                initial_suspension=(suspensions[c], first_member) if c in suspensions else None)
             builder.add_stock(c, observations, audit)
             if reference := audit.get("published_reference"):
                 event, = (e for e in builder.actions[c]["events"] if e["ex_date"] == reference["ex_date"])
@@ -678,6 +690,8 @@ def compile_dataset(repo, output, signed_dir):
                     verified_reorganizations=sorted({r["ts_code"] for r in reconciliation if r["rule"] == reorg.ACTION}),
                     verified_pre_membership_compensation=sorted({r["ts_code"] for r in reconciliation
                                                                 if r["rule"] == reorg.COMPENSATION_ACTION}),
+                    verified_initial_suspensions=sorted({r["ts_code"] for r in reconciliation
+                                                         if r["rule"] == reorg.SUSPENSION_ACTION}),
                     moneyflow=dict(member_open_rows=int(active.sum()), complete_member_open_rows=covered,
                                    missing_fraction=1 - covered / int(active.sum())),
                     stock_issues=0, etf_issues=None, production_replay=False)
@@ -693,6 +707,7 @@ def compile_dataset(repo, output, signed_dir):
                                         receipt_sha256=archive.used, reused_sources_sha256=catalog_sources | disclosure_sources | review_sources,
                                         verified_reorganization_spec_sha256=reorg_manifest_sha,
                                         verified_pre_membership_compensation_spec_sha256=compensation_manifest_sha,
+                                        verified_initial_suspension_spec_sha256=suspension_manifest_sha,
                                         verified_alias_spec_sha256=alias_manifest_sha,
                                         compiled_sha256={f: pit.digest((dest / f).read_bytes()) for f in sorted(FILES)}))
     return coverage

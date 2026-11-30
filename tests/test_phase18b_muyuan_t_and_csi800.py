@@ -288,6 +288,23 @@ class CollectorTests(Offline):
             ds.reorg.isolate_pre_membership_compensation(frames, terms, sessions, "20181018", self.root)
         self.assertEqual(frames["dividend"], [])
 
+    def test_documented_initial_suspension_preserves_no_limit_resumption_prices(self):
+        code = "002506.SZ"
+        sessions = ["20150810", "20150811", "20150812", "20150813"]
+        resume = dict(ts_code=code, trade_date="20150812", pre_close="1.22", up_limit="1.34", down_limit="1.10")
+        identity = ds.pit.digest(ds.pit.csv_bytes(ds.pit.APIS["stk_limit"], [resume]))
+        terms = dict(ts_code=code, documents=[], suspended_from="20140528", resume_announcement="20150805",
+                     resume_date="20150812", resume_reference="1.22", unlimited_vendor_row_sha256=identity)
+        daily = dict(trade_date="20150812", open="10.98", pre_close="1.22")
+        frames = {"daily": [daily], "stk_limit": [resume], "suspend_d": []}
+        with patch.object(ds.reorg, "verified_documents", return_value={}):
+            added, _ = ds.reorg.restore_initial_suspension(dict(ts_code=code, list_date="20101118"),
+                frames, terms, sessions, "20150813", self.root)
+        self.assertEqual(added, sessions[:2])
+        self.assertEqual(frames["daily"], [daily])
+        self.assertEqual(frames["stk_limit"], [dict(resume, up_limit="", down_limit="")])
+        self.assertEqual(resume["up_limit"], "1.34")
+
     def test_dated_split_throttle_budget_and_receipt_resume(self):
         fields = ("ts_code", "trade_date")
         args = dict(start_date="20230101", end_date="20230102", ts_code="000001.SZ")
