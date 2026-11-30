@@ -21,12 +21,14 @@ import numpy as np
 from research.pit import pit_csi800_dataset as ds
 from research.pit.phase18b_collection_progress import Progress, estimate
 from research.v2 import phase18b_muyuan_t as muyuan
+from research.v2 import phase18b_muyuan_flow_divergence as divergence
 from research.v2.phase18b_csi800_factors import FACTORS, Features18B, composition, quarter_scores
 from research.v2.phase18b_csi800_study import apply_published_references, equal_weight, market_for, paired, replay
 from scripts.fetch_phase18b_csi800 import (
     BudgetReached, Provider, ProviderFailure, RateLimited, collect_official_notices, collect_terminal, official_document,
 )
 from scripts import fetch_phase18b_csi800 as collector
+from scripts import run_phase18b_muyuan_flow_study as flow_runner
 from scripts.run_phase5a_multi_shadow import forbid_http
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -225,6 +227,39 @@ class FactorTests(Offline):
         self.assertGreater(stats["delta"], 0.)
         self.assertEqual(stats["draws"], stats["valid_draws"])
         self.assertEqual(len(draws), 200)
+
+
+class DivergenceTests(Offline):
+    def test_future_price_and_flow_do_not_change_today_signal(self):
+        bar = muyuan.Bar("2015-01-05", *map(Decimal, ("10", "10.2", "9.8", "10.2", "10", "0", "1", "1")), True)
+        tomorrow = replace(bar, day="2015-01-06")
+        flow = dict.fromkeys(divergence.AMOUNT_FIELDS, "5") | {"sell_elg_amount": "20"}
+        tape = {"20150105": flow, "20150106": flow}
+        first = divergence.signals([bar, tomorrow], tape)
+        later = divergence.signals([bar, replace(tomorrow, close=Decimal("9"))],
+                                   dict(tape, **{"20150106": flow | {"buy_elg_amount": "90"}}))
+        np.testing.assert_array_equal([x[0] for x in first], [x[0] for x in later])
+        self.assertEqual(first[1][0], -15)
+        self.assertAlmostEqual(first[2][0], -15 / 27.5)
+        self.assertNotEqual(first[1][1], later[1][1])
+
+    def test_placebo_disjoint_and_uses_same_return_strata(self):
+        moves = np.array([.008, .012, .018, .025, .04, .045])
+        amount = np.array([-2, 1, -1, 1, -1, 1])
+        returns = np.array([-.02, .02, -.01, .01, -.03, .03])
+        a, b = divergence.cohorts(moves, amount, amount / 10, .005, "AMOUNT_SIGN")
+        self.assertFalse((a & b).any())
+        strata = divergence.match(moves, returns, a, b)
+        result = divergence.inference(returns, strata, np.ones((8, len(returns))), 1)
+        self.assertEqual([k for k, _, _ in strata], [0, 1, 2])
+        self.assertEqual((result["matched_a_n"], result["matched_b_n"]), (3, 3))
+        self.assertAlmostEqual(result["matched_diff_pp"], -4)
+        self.assertEqual(result["matched_a_prob_down_pct"], 100)
+
+    def test_default_entry_point_forbids_http_with_missing_local_data(self):
+        root = self.enterContext(TemporaryDirectory())
+        with patch.object(flow_runner, "fetch", side_effect=AssertionError("network entry selected")), redirect_stderr(StringIO()):
+            self.assertEqual(flow_runner.main(["--data", root, "--output", root]), 2)
 
 
 class CollectorTests(Offline):

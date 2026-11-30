@@ -989,7 +989,11 @@
     "muyuan_t_summary.csv": "5517117c7cbaf9d036d01ef4188cfccc964d2008dafa78c0654f9efc518b75c6",
     "muyuan_t_trades.csv": "1a0dff679e26d231e8f0e8afc4ff64fedf42aa9c9ec52e1a613bf3c7fe186ace",
     "phase18b_verdict.json": "41ad603e5e9d206d7020d81b56a7976b3e1eb2fdb3c5b560ea5c25ef11f67836",
-    "csi800_collection.md": "dd38244dabbfecdea5ccd39de79bd9ced18015a2e8abe91189f1a3ee396c4fb0"
+    "csi800_collection.md": "dd38244dabbfecdea5ccd39de79bd9ced18015a2e8abe91189f1a3ee396c4fb0",
+    "muyuan_flow_divergence_summary.csv": "9ad8d823a806d2e6ded8c45ed26276c9566dbb4dcdde6d8d8326253dfd2b25fe",
+    "muyuan_flow_2026_waves.csv": "210187136b000fadd90f8879292be857e8e041c7e456d6926b19f212e44df4d2",
+    "muyuan_flow_divergence_report.md": "acd3f0dd81cea1475572558559051b7df56bd6e79ce8893b8259c629bc1465d8",
+    "muyuan_flow_verdict.json": "3ffeac9d187c290fa604e91bffa829fe8facbecafaa54eb00502aa2727a8a476"
   },
   "followup_checkpoint": {
     "status": "collecting",
@@ -1696,6 +1700,308 @@
     "python -B -X utf8 -m unittest -v backend/tests/test_api.py": {
       "exit_code": 0,
       "tests": 4
+    }
+  },
+  "muyuan_flow_divergence": {
+    "verdict": "ARCHIVE_ONLY",
+    "checks": [
+      {
+        "window": "IS",
+        "a_n": 119,
+        "b_n": 303,
+        "a_prob_down_pct": 45.378151260504204,
+        "matched_diff_pp": -0.7182986734525547,
+        "nw_p_lower": 0.22776812246894193,
+        "bootstrap_p_lower": 0.21039480259870064,
+        "pass": false
+      },
+      {
+        "window": "OOS",
+        "a_n": 23,
+        "b_n": 102,
+        "a_prob_down_pct": 47.82608695652174,
+        "matched_diff_pp": -0.8166917201551611,
+        "nw_p_lower": 0.26774809875834704,
+        "bootstrap_p_lower": 0.2629984856133266,
+        "pass": false
+      }
+    ],
+    "gate": "IS/OOS: NEXT_OPEN 5D, +1% and -3% ratio; both one-sided HAC and bootstrap thresholds",
+    "coverage": {
+      "price_sessions": 2887,
+      "tradable_sessions": 2862,
+      "flow_rows": 2862,
+      "missing_open_sessions": 0,
+      "flow_fields_mode": "amount_only",
+      "signal_eligible_days": 2862
+    },
+    "wave_peaks": {
+      "LATE_AUG_EARLY_SEP": "2026-09-04",
+      "LATE_OCT_EARLY_NOV": "2026-11-06"
+    },
+    "strategy": {
+      "FULL": {
+        "strategy": {
+          "first": "2015-01-05",
+          "last": "2026-11-20",
+          "sessions": 2887,
+          "net_return_pct": 1303.8593719402559,
+          "cagr_pct": 24.91781596334679,
+          "max_dd_pct": -63.55422166836585,
+          "fills": 91,
+          "completed_t": 51,
+          "win_rate_pct": 33.33333333333333,
+          "same_day_dual_hit_count": 0,
+          "fee_and_stamp_rmb": 52363.47,
+          "commission_rmb": 23434.98,
+          "stamp_rmb": 28928.49,
+          "dividend_tax_rmb": 40341.81,
+          "slippage_rmb": 21842.0
+        },
+        "bh": {
+          "first": "2015-01-05",
+          "last": "2026-11-20",
+          "sessions": 2887,
+          "net_return_pct": 1456.3750324889181,
+          "cagr_pct": 26.007537843924023,
+          "max_dd_pct": -61.91477679902082,
+          "fills": 0,
+          "completed_t": 0,
+          "win_rate_pct": null,
+          "same_day_dual_hit_count": 0,
+          "fee_and_stamp_rmb": 0.0,
+          "commission_rmb": 0.0,
+          "stamp_rmb": 0.0,
+          "dividend_tax_rmb": 0.0,
+          "slippage_rmb": 0.0
+        },
+        "excess_cagr_pp": -1.0897218805772333
+      },
+      "IS": {
+        "strategy": {
+          "first": "2015-01-05",
+          "last": "2023-01-20",
+          "sessions": 1961,
+          "net_return_pct": 1356.205872928275,
+          "cagr_pct": 39.527636694052035,
+          "max_dd_pct": -54.14283122125197,
+          "fills": 54,
+          "completed_t": 31,
+          "win_rate_pct": 22.58064516129032,
+          "same_day_dual_hit_count": 0,
+          "fee_and_stamp_rmb": 15493.36,
+          "commission_rmb": 5248.09,
+          "stamp_rmb": 10245.27,
+          "dividend_tax_rmb": 42.7,
+          "slippage_rmb": 4900.0
+        },
+        "bh": {
+          "first": "2015-01-05",
+          "last": "2023-01-20",
+          "sessions": 1961,
+          "net_return_pct": 1448.6948569597494,
+          "cagr_pct": 40.60023612196577,
+          "max_dd_pct": -52.91246361370598,
+          "fills": 0,
+          "completed_t": 0,
+          "win_rate_pct": null,
+          "same_day_dual_hit_count": 0,
+          "fee_and_stamp_rmb": 0.0,
+          "commission_rmb": 0.0,
+          "stamp_rmb": 0.0,
+          "dividend_tax_rmb": 0.0,
+          "slippage_rmb": 0.0
+        },
+        "excess_cagr_pp": -1.0725994279137367
+      },
+      "OOS": {
+        "strategy": {
+          "first": "2023-01-30",
+          "last": "2026-11-20",
+          "sessions": 926,
+          "net_return_pct": -3.594718436532318,
+          "cagr_pct": -0.9573668846987848,
+          "max_dd_pct": -41.93452464102927,
+          "fills": 37,
+          "completed_t": 20,
+          "win_rate_pct": 50.0,
+          "same_day_dual_hit_count": 0,
+          "fee_and_stamp_rmb": 36870.11,
+          "commission_rmb": 18186.89,
+          "stamp_rmb": 18683.22,
+          "dividend_tax_rmb": 40299.11,
+          "slippage_rmb": 16942.0
+        },
+        "bh": {
+          "first": "2023-01-30",
+          "last": "2026-11-20",
+          "sessions": 926,
+          "net_return_pct": 0.495912767751161,
+          "cagr_pct": 0.13007336317607532,
+          "max_dd_pct": -39.404988556235,
+          "fills": 0,
+          "completed_t": 0,
+          "win_rate_pct": null,
+          "same_day_dual_hit_count": 0,
+          "fee_and_stamp_rmb": 0.0,
+          "commission_rmb": 0.0,
+          "stamp_rmb": 0.0,
+          "dividend_tax_rmb": 0.0,
+          "slippage_rmb": 0.0
+        },
+        "excess_cagr_pp": -1.0874402478748602
+      },
+      "PIG_BULL_2019_2020": {
+        "strategy": {
+          "first": "2019-01-02",
+          "last": "2020-12-31",
+          "sessions": 487,
+          "net_return_pct": 358.19936898509724,
+          "cagr_pct": 114.39139028067942,
+          "max_dd_pct": -29.768035271156922,
+          "fills": 2,
+          "completed_t": 2,
+          "win_rate_pct": 0.0,
+          "same_day_dual_hit_count": 0,
+          "fee_and_stamp_rmb": 13.83,
+          "commission_rmb": 13.83,
+          "stamp_rmb": 0.0,
+          "dividend_tax_rmb": 0.0,
+          "slippage_rmb": 6.0
+        },
+        "bh": {
+          "first": "2019-01-02",
+          "last": "2020-12-31",
+          "sessions": 487,
+          "net_return_pct": 327.5186295048927,
+          "cagr_pct": 107.07451498957097,
+          "max_dd_pct": -29.18933707095568,
+          "fills": 0,
+          "completed_t": 0,
+          "win_rate_pct": null,
+          "same_day_dual_hit_count": 0,
+          "fee_and_stamp_rmb": 0.0,
+          "commission_rmb": 0.0,
+          "stamp_rmb": 0.0,
+          "dividend_tax_rmb": 0.0,
+          "slippage_rmb": 0.0
+        },
+        "excess_cagr_pp": 7.316875291108445
+      },
+      "BEAR_2021_2025": {
+        "strategy": {
+          "first": "2021-01-04",
+          "last": "2025-12-31",
+          "sessions": 1212,
+          "net_return_pct": -5.539942730465619,
+          "cagr_pct": -1.1360191621687221,
+          "max_dd_pct": -63.55422166836585,
+          "fills": 33,
+          "completed_t": 20,
+          "win_rate_pct": 40.0,
+          "same_day_dual_hit_count": 0,
+          "fee_and_stamp_rmb": 30511.97,
+          "commission_rmb": 14636.41,
+          "stamp_rmb": 15875.56,
+          "dividend_tax_rmb": 21685.47,
+          "slippage_rmb": 13367.0
+        },
+        "bh": {
+          "first": "2021-01-04",
+          "last": "2025-12-31",
+          "sessions": 1212,
+          "net_return_pct": -0.22157466622831912,
+          "cagr_pct": -0.04445769962641011,
+          "max_dd_pct": -61.91477679902082,
+          "fills": 0,
+          "completed_t": 0,
+          "win_rate_pct": null,
+          "same_day_dual_hit_count": 0,
+          "fee_and_stamp_rmb": 0.0,
+          "commission_rmb": 0.0,
+          "stamp_rmb": 0.0,
+          "dividend_tax_rmb": 0.0,
+          "slippage_rmb": 0.0
+        },
+        "excess_cagr_pp": -1.091561462542312
+      }
+    },
+    "bootstrap_draws": 2000,
+    "bootstrap_block_sessions": 5,
+    "wave_trigger_days": 5,
+    "market_http_requests": 0,
+    "legacy_sha256": "c154a335de84a16789fcfdf87e2a61baf1b97de131a51371642aee2d4a981cae",
+    "moneyflow_receipt_sha256": {
+      "moneyflow/1b5059b41273e0276ee8db3fcdf966e09510f567d1de28300d557b2779af8f5c.receipt.json": "4644139070a0e01613061ededec38a532d66886b652e2f2fea9fd3a181c19eec"
+    },
+    "report_sha256": {
+      "muyuan_flow_divergence_summary.csv": "9ad8d823a806d2e6ded8c45ed26276c9566dbb4dcdde6d8d8326253dfd2b25fe",
+      "muyuan_flow_2026_waves.csv": "210187136b000fadd90f8879292be857e8e041c7e456d6926b19f212e44df4d2",
+      "muyuan_flow_divergence_report.md": "acd3f0dd81cea1475572558559051b7df56bd6e79ce8893b8259c629bc1465d8"
+    }
+  },
+  "phase18b1": {
+    "collector_commit": "ff99695",
+    "gates": {
+      "python -B -X utf8 scripts/check_integrity.py": {
+        "exit_code": 0
+      },
+      "python -B -X utf8 backend/export_openapi.py --check": {
+        "exit_code": 0
+      },
+      "python -B -X utf8 -m unittest -v tests/test_phase18b_muyuan_t_and_csi800.py": {
+        "exit_code": 0,
+        "tests": 32
+      },
+      "python -B -X utf8 -m unittest -v tests/test_phase18a_automation_and_vwap.py": {
+        "exit_code": 0,
+        "tests": 18
+      },
+      "python -B -X utf8 -m unittest -v tests/test_phase17_personal_workbench.py": {
+        "exit_code": 0,
+        "tests": 12
+      },
+      "python -B -X utf8 -m unittest -v backend/tests/test_api.py": {
+        "exit_code": 0,
+        "tests": 4
+      }
+    },
+    "protected_paths_verified": 426,
+    "muyuan_fetch": {
+      "status": "available",
+      "market_http_requests": 0,
+      "reused_cache": true,
+      "rows": 2862,
+      "fields_mode": "amount_only",
+      "requested_budget": 5
+    },
+    "csi800_checkpoint": {
+      "status": "paused",
+      "last_settled_dispatches": 4793,
+      "last_settled_progress": {
+        "index_months": 142,
+        "financial_periods": 51,
+        "incremental_prices": 432,
+        "moneyflow_stocks": 718,
+        "statement_stocks": 158,
+        "effective_index_months": 142,
+        "historical_pool_stocks": 1462,
+        "historical_incremental_stocks": 822,
+        "official_notice_pdfs": 53,
+        "supplemental_early_disclosure_periods": 3,
+        "supplemental_early_disclosure_pairs": 3471,
+        "statement_stocks_required": 386,
+        "reused_signed_catalog_stocks": 822
+      },
+      "interrupted_batch_requests_unavailable": true,
+      "effective_months": 142,
+      "terminal_month_snapshot_available": false,
+      "verified_incremental_stocks": 449,
+      "missing_receipt_stocks": 373,
+      "invalid_input_stocks": 0,
+      "verify_only_exit_code": 2,
+      "market_http_requests": 0,
+      "evaluation_completed": false
     }
   }
 }

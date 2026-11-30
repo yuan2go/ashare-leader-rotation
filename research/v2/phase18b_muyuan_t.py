@@ -167,14 +167,14 @@ class Book:
     def cost(self, amount):
         return max(500, rounded(amount * self.commission))
 
-    def fill(self, bar, side, trigger, gap, limits):
+    def fill(self, bar, side, trigger, gap, limits, *, order_shares=ORDER_SHARES):
         pos = self.position
         sell = side == "sell"
         base = ticks(bar.opening) if gap else trigger
         lower, upper = limits
         price = max(lower, base - self.slip) if sell else min(upper, base + self.slip)
         cap = min(pos.shares - self.floor, pos.shares - pos.locked) if sell else self.target - pos.shares
-        size = min(cap, rounded(ORDER_SHARES * self.scale)) // 100 * 100
+        size = min(cap, rounded(order_shares * self.scale)) // 100 * 100
         if not sell:
             size = min(size, self.cash // (100 * price) * 100)
             while size and size * price + self.cost(size * price) > self.cash:
