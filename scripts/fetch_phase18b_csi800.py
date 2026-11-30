@@ -1,0 +1,232 @@
+
+"""Explicit network boundary for Phase 18B. Compile and verify always run offline."""
+
+import argparse
+from datetime import datetime, timezone
+from http.client import HTTPException
+import json
+import math
+from pathlib import Path
+import sys
+import time
+from urllib.error import HTTPError
+from urllib.request import Request, build_opener
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from research.pit import pit_csi800_dataset as ds
+from research.pit import pit_dataset as pit
+from scripts.run_phase5a_multi_shadow import forbid_http
+from tushare_client import NoRedirect, TushareClient
+
+INTERVAL = 1.15
+ALLOWLIST = {"index_weight", "stock_basic", "moneyflow", "fina_indicator_vip",
+             "income", "balancesheet", *pit.APIS}
+
+
+class BudgetReached(Exception):
+    pass
+
+
+class ProviderFailure(Exception):
+    pass
+
+
+class Provider:
+    def __init__(self, archive, settings_root, budget, interval, *, transport=None,
+                 clock=time.monotonic, pause=time.sleep):
+        if not math.isfinite(interval) or interval < INTERVAL or budget < 0:
+            raise ValueError("采集间隔至少 1.15 秒且请求预算非负")
+        self.client = TushareClient(settings_root, offline=True)
+        self.archive = archive
+        self.transport = transport or build_opener(NoRedirect()).open
+        self.clock, self.pause = clock, pause
+        self.budget, self.interval = budget, interval
+        self.requests, self.minimum = 0, None
+        # The first dispatch also waits, including a restart immediately after a budget stop.
+        self.last = self.clock()
+
+    def get(self, api, params, fields, *, refresh_empty=False):
+        pit.require(api in ALLOWLIST and not (api == "income" and "basic_eps" in fields), "接口或字段未获授权")
+        try:
+            cached = self.archive.read(api, params, fields)
+            if cached[0] or not refresh_empty:
+                return cached
+        except ds.Missing:
+            pass
+        if self.requests >= self.budget:
+            raise BudgetReached
+        if not self.client.configured:
+            raise ProviderFailure("本地采集配置不完整")
+        secrets = (self.client._token, self.client._url)
+        wire = json.dumps(dict(api_name=api, params=params, fields=",".join(fields), token=secrets[0])).encode()
+        req = Request(secrets[1], data=wire, headers={"Content-Type": "application/json", "Accept": "application/json"},
+                      method="POST")
+        now = self.clock()
+        while now - self.last < self.interval:
+            self.pause(self.interval - (now - self.last))
+            now = self.clock()
+        if self.requests:
+            delta = now - self.last
+            self.minimum = delta if self.minimum is None else min(self.minimum, delta)
+        self.last = now
+        self.requests += 1
+        try:
+            with self.transport(req, timeout=30) as response:
+                raw = response.read()
+        except HTTPError as exc:
+            raise ProviderFailure(f"HTTP {exc.code}") from None
+        except (OSError, HTTPException):
+            raise ProviderFailure("传输失败") from None
+        try:
+            decoded = raw.decode("utf-8")
+            if ds.secret_in(decoded, secrets):
+                raise ProviderFailure("回包含私密配置，已拒收")
+            body = json.loads(decoded)
+            if body["code"] != 0:
+                code = body["code"]
+                raise ProviderFailure(f"服务拒绝，代码 {code}" if type(code) is int else "服务拒绝")
+            data = body["data"]
+            # Retain the provider's rows and pagination flag. Free-text gateway messages are discarded.
+            data = {key: data[key] for key in ("fields", "items", "has_more") if key in data}
+            rows = ds.decode_rows(data, fields)
+            if any(ds.secret_in(v, secrets) for row in rows for v in row.values()):
+                raise ProviderFailure("回包含私密配置，已拒收")
+            if "has_more" in data and type(data["has_more"]) is not bool:
+                raise ProviderFailure("服务分页标记无效")
+            self.archive.write(api, params, fields, data, datetime.now(timezone.utc).isoformat(), secrets)
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise ProviderFailure("回包结构不符或含私密配置") from None
+        return self.archive.read(api, params, fields)
+
+
+def collect(args):
+    archive = ds.Archive(args.output)
+    provider = Provider(archive, args.settings_root, args.max_requests, args.rate_interval)
+    csi300 = args.signed / "pit_membership_monthly.csv"
+    signed = json.loads((args.signed / "pit_manifest.json").read_bytes())
+    pit.require(signed["complete_full_dataset"]
+                and pit.digest(csi300.read_bytes()) == signed["compiled_sha256"][csi300.name],
+                "CSI300 签发成分摘要不符")
+    days = pit.market_days(ROOT)
+    progress = dict(index_months=0, financial_periods=0, incremental_prices=0, moneyflow_stocks=0,
+                    statement_stocks=0, effective_index_months=0, historical_pool_stocks=0,
+                    historical_incremental_stocks=0)
+    previous = ds.status(args.output).get("total_dispatched", 0)
+    state = "collection_complete"
+    errors = []
+
+    def attempt(api, key, fetch):
+        try:
+            return fetch()
+        except (ProviderFailure, pit.Invalid) as exc:
+            errors.append(dict(api=api, task=key, issue=str(exc)))
+            if len(errors) >= 5 and progress["index_months"] == 0 and progress["financial_periods"] == 0:
+                raise ProviderFailure("前五项无法获取，已停止该批次") from None
+            return None
+
+    try:
+        for month, expected, _, params in ds.month_requests(days):
+            def index_get(api, arguments, fields):
+                return provider.get(api, arguments, fields, refresh_empty=expected is None)
+            frame = attempt("index_weight", month, lambda: ds.dated(index_get, "index_weight", params, pit.WEIGHT))
+            if frame:
+                progress["index_months"] += 1
+        financial = []
+        for period in ds.PERIODS:
+            rows = attempt("fina_indicator_vip", period, lambda: ds.finance_period(provider.get, period))
+            if rows is not None:
+                progress["financial_periods"] += 1
+                financial.extend(rows)
+        membership = attempt("index_weight", "membership", lambda: ds.membership_rows(
+            archive.read, days, allow_unpublished_terminal=True))
+        if membership is not None:
+            progress["effective_index_months"] = sum(bool(r["effective"]) for r in membership[1].values())
+            terminal_month = days[-1][:6]
+            if not membership[1][terminal_month]["raw"]:
+                errors.append(dict(api="index_weight", task=terminal_month, issue="冻结月归档快照未公布"))
+            rows = ds.csv_rows(csi300)
+            merged, _ = ds.combine_membership(rows, membership[0])
+            codes = sorted({r["con_code"] for r in merged if r["effective_from_date"]})
+            catalog_path = args.signed / "pit_universe_catalog.csv"
+            pit.require(pit.digest(catalog_path.read_bytes()) == signed["compiled_sha256"][catalog_path.name],
+                        "CSI300 签发名录摘要不符")
+            catalog = {r["ts_code"]: r for r in ds.csv_rows(catalog_path) if r["stock_validation_status"] == "passed"}
+            progress["historical_pool_stocks"] = len(codes)
+            progress["historical_incremental_stocks"] = len(set(codes) - catalog.keys())
+            references = ds.phase13_dates(ROOT)
+            checks = {r["ts_code"] for r in financial if (r["ts_code"], r["end_date"]) not in references
+                      and r["ann_date"] <= ds.FREEZE}
+            for code in codes:
+                record = catalog.get(code)
+                if record is None:
+                    record = attempt("stock_basic", code, lambda: ds.instruments(provider.get, code))
+                    if record is None:
+                        continue
+                    complete = True
+                    for api, fields in pit.APIS.items():
+                        params = pit.stock_request(api, record, days)
+                        query = ds.paged if api == "dividend" else ds.dated
+                        rows = attempt(api, code, lambda: query(provider.get, api, params, fields))
+                        complete &= rows is not None
+                    progress["incremental_prices"] += complete
+                params = pit.stock_request("moneyflow", record, days)
+                rows = attempt("moneyflow", code, lambda: ds.dated(provider.get, "moneyflow", params, ds.FLOW))
+                progress["moneyflow_stocks"] += rows is not None
+                if code in checks:
+                    income = attempt("income", code, lambda: ds.statement_rows(provider.get, code, "income", ds.INCOME))
+                    balance = attempt("balancesheet", code, lambda: ds.statement_rows(
+                        provider.get, code, "balancesheet", ds.BALANCE))
+                    progress["statement_stocks"] += income is not None and balance is not None
+    except BudgetReached:
+        state = "request_budget_reached"
+    except ProviderFailure as exc:
+        state = "provider_blocked"
+        errors.append(dict(issue=str(exc)))
+    if errors and state == "collection_complete":
+        state = "collection_incomplete"
+    report = dict(status=state, market_http_requests=provider.requests, request_budget=args.max_requests,
+                  total_dispatched=previous + provider.requests, minimum_dispatch_interval=provider.minimum,
+                  progress=progress, failures=errors)
+    ds.write_status(args.output, **report)
+    print(json.dumps(report, ensure_ascii=False))
+    return 0 if state == "collection_complete" else 2
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--collect", action="store_true")
+    mode.add_argument("--compile", action="store_true")
+    mode.add_argument("--verify-only", action="store_true")
+    parser.add_argument("--max-requests", type=int, default=180)
+    parser.add_argument("--rate-interval", type=float, default=INTERVAL)
+    parser.add_argument("--output", type=Path, default=ROOT / "data/pit_phase18b")
+    parser.add_argument("--signed", type=Path, default=ROOT / "data/pit_csi300/compiled")
+    parser.add_argument("--settings-root", type=Path, default=ROOT)
+    args = parser.parse_args(argv)
+    try:
+        if args.collect:
+            with pit.writer_lock(args.output):
+                return collect(args)
+        with forbid_http() as guard, pit.writer_lock(args.output):
+            try:
+                if args.compile:
+                    progress = ds.compile_dataset(ROOT, args.output, args.signed)
+                else:
+                    record = ds.verify(args.output / "compiled", verify_receipts=True)
+                    progress = {k: record[k] for k in ("status", "sessions", "stocks")}
+                print(json.dumps(dict(progress, market_http_requests=guard["attempts"]), ensure_ascii=False))
+                return 0
+            finally:
+                assert guard["attempts"] == 0
+    except (ValueError, OSError, KeyError) as exc:
+        if isinstance(exc, pit.Invalid):
+            print(f"Phase 18B 输入未验收。{exc}", file=sys.stderr)
+        else:
+            print("Phase 18B 输入或文件未就绪", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
