@@ -450,7 +450,7 @@ class CollectorTests(Offline):
         item = dict(ts_code="001914.SZ", list_date="19940928")
         days = ["20191212", "20191213", "20191216", "20191217"]
         spec = dict(ts_code=item["ts_code"], previous_ts_code="000043.SZ",
-                    effective_date="20191216", announcement_date="20191214", documents=[])
+                    effective_date="20191216", announcement_date="20191216", documents=[])
         old = dict(ts_code=spec["previous_ts_code"], trade_date="20191213", pre_close="10",
                    up_limit="11", down_limit="9")
         current = dict(old, ts_code=item["ts_code"], trade_date="20191216")
@@ -464,6 +464,8 @@ class CollectorTests(Offline):
         audit = []
         with patch.object(ds.reorg, "verified_documents", return_value={"fixture": "sha"}):
             ds.supplement_alias_limits(get, item, days, spec, self.root, frames, audit)
+            with self.assertRaises(ds.pit.Invalid):
+                ds.alias_limit_request(item, days, dict(spec, announcement_date="20191217"), self.root)
         self.assertEqual(seen, [dict(ts_code="000043.SZ", start_date="20191212", end_date="20191213")])
         self.assertEqual(frames["stk_limit"], [current, dict(old, ts_code=item["ts_code"])])
         self.assertEqual(audit[0]["rule"], "VERIFIED_PHASE18B_SYMBOL_ALIAS")

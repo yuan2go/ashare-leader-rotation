@@ -445,7 +445,7 @@ def alias_limit_request(item, days, spec, raw_dir):
     published = pit.stamp(spec["announcement_date"])
     i = bisect_left(days, effective)
     pit.require(current == item["ts_code"] and current != previous and pit.SHSZ.fullmatch(previous)
-                and previous[-3:] == current[-3:] and published < effective and 0 < i < len(days)
+                and previous[-3:] == current[-3:] and published <= effective and 0 < i < len(days)
                 and days[i] == effective and max(days[0], item["list_date"]) <= days[i - 1],
                 "证券代码、公告日期或历史行情区间不符")
     hashes = reorg.verified_documents(spec["documents"], raw_dir)
