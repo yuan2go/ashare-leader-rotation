@@ -22,10 +22,10 @@ def load_evidence(repo):
     return result, pit.digest(raw)
 
 
-def normalize(frames, evidence, days, raw_dir):
-    """Check archived official documents and independent price witnesses before isolating provider rows."""
+def verified_documents(documents, raw_dir):
+    pit.require(bool(documents), "缺少官方公告取证凭证")
     source_hashes = {}
-    for document in evidence["documents"]:
+    for document in documents:
         name = document["file"]
         source = document["source"]
         pit.require(Path(name).name == name and name.endswith(".pdf") and
@@ -43,7 +43,12 @@ def normalize(frames, evidence, days, raw_dir):
                     "重整公告身份或摘要不符")
         source_hashes[path.relative_to(raw_dir).as_posix()] = document["sha256"]
         source_hashes[receipt.relative_to(raw_dir).as_posix()] = pit.digest(proof)
+    return source_hashes
 
+
+def normalize(frames, evidence, days, raw_dir):
+    """Check archived official documents and independent price witnesses before isolating provider rows."""
+    source_hashes = verified_documents(evidence["documents"], raw_dir)
     announcement = pit.stamp(evidence["holder_announcement"])
     record = pit.stamp(evidence["record_date"])
     ex_date = pit.stamp(evidence["event_date"])

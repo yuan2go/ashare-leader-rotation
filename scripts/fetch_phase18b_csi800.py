@@ -198,6 +198,9 @@ def collect_official_notices(provider, output, requests):
     for task in requests:
         code, start, end, term = (task[k] for k in ("code", "start", "end", "term"))
         lo, hi = date.fromisoformat(start), date.fromisoformat(end)
+        accepted_codes = {code, *task.get("historical_codes", ())}
+        pit.require(all(re.fullmatch(r"[036]\d{5}", candidate) for candidate in accepted_codes),
+                    "官方公告历史证券代码格式不符")
         pit.require(re.fullmatch(r"[036]\d{5}", code) and code in ids and
                     re.fullmatch(r"[A-Za-z0-9_-]+", ids[code]) and 0 <= (hi - lo).days <= 60 and term,
                     "官方公告证券或日期范围无效")
@@ -213,7 +216,7 @@ def collect_official_notices(provider, output, requests):
             for row in hits:
                 path = row["adjunctUrl"]
                 valid = re.fullmatch(r"finalpage/\d{4}-\d{2}-\d{2}/\d+\.pdf", path, re.IGNORECASE)
-                pit.require(row["secCode"] == code and valid and start <= path.split("/")[1] <= end,
+                pit.require(row["secCode"] in accepted_codes and valid and start <= path.split("/")[1] <= end,
                             "官方公告返回其他证券、日期或非 PDF 路径")
                 seen.add(path)
                 title = re.sub(r"<[^>]+>", "", row["announcementTitle"])
@@ -321,6 +324,8 @@ def collect(args):
             checks = set(ds.statement_targets(financial, pool_codes, references))
             progress["statement_stocks_required"] = len(checks)
             progress["reused_signed_catalog_stocks"] = len((set(codes) - catalog.keys()) & market_catalog.keys())
+            aliases, _ = ds.load_aliases(ROOT)
+
             def collect_stock(code):
                 price_complete = flow_complete = statements_complete = False
                 record = catalog.get(code)
@@ -336,6 +341,11 @@ def collect(args):
                         query = ds.paged if api == "dividend" else ds.dated
                         rows = attempt(api, code, lambda: query(provider.get, api, params, fields))
                         price_complete &= rows is not None
+                    if code in aliases:
+                        def get_old_limits():
+                            old, _ = ds.alias_limit_request(record, days, aliases[code], archive.root)
+                            return ds.dated(provider.get, "stk_limit", old, pit.APIS["stk_limit"])
+                        price_complete &= attempt("stk_limit_alias", code, get_old_limits) is not None
                 params = pit.stock_request("moneyflow", record, days)
                 rows = attempt("moneyflow", code, lambda: ds.dated(provider.get, "moneyflow", params, ds.FLOW))
                 flow_complete = rows is not None

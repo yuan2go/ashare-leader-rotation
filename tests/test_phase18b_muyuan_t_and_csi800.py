@@ -446,6 +446,28 @@ class CollectorTests(Offline):
         self.assertEqual(canonical["visible_after"], "20140430")
         self.assertEqual(query, [("disclosure_date", dict(end_date=period, limit=3000, offset=0), ds.DISCLOSURE_FIELDS)])
 
+    def test_verified_symbol_alias_only_restores_dates_before_the_change(self):
+        item = dict(ts_code="001914.SZ", list_date="19940928")
+        days = ["20191212", "20191213", "20191216", "20191217"]
+        spec = dict(ts_code=item["ts_code"], previous_ts_code="000043.SZ",
+                    effective_date="20191216", announcement_date="20191214", documents=[])
+        old = dict(ts_code=spec["previous_ts_code"], trade_date="20191213", pre_close="10",
+                   up_limit="11", down_limit="9")
+        current = dict(old, ts_code=item["ts_code"], trade_date="20191216")
+        seen = []
+
+        def get(api, params, fields):
+            seen.append(params)
+            return [old], False
+
+        frames = {"stk_limit": [current], "daily": [dict(trade_date="20191213", pre_close="10")]}
+        audit = []
+        with patch.object(ds.reorg, "verified_documents", return_value={"fixture": "sha"}):
+            ds.supplement_alias_limits(get, item, days, spec, self.root, frames, audit)
+        self.assertEqual(seen, [dict(ts_code="000043.SZ", start_date="20191212", end_date="20191213")])
+        self.assertEqual(frames["stk_limit"], [current, dict(old, ts_code=item["ts_code"])])
+        self.assertEqual(audit[0]["rule"], "VERIFIED_PHASE18B_SYMBOL_ALIAS")
+
     def test_echoed_credentials_and_disallowed_api_fail_before_persistence(self):
         @contextmanager
         def echo(request, **kwargs):

@@ -4,6 +4,7 @@
 import csv
 import gzip
 import json
+from bisect import bisect_left
 from calendar import monthrange
 from collections import Counter, defaultdict
 from datetime import date, timedelta
@@ -39,6 +40,7 @@ CSI500_MEMBERS = "pit_csi500_membership_monthly.csv"
 CSI800_MEMBERS = "pit_csi800_membership_monthly.csv"
 MEMBERSHIP_AUDIT = "pit_csi800_membership_audit.json"
 EARNINGS = Path("data/pit_phase13/compiled/pit_earnings_dates.csv")
+ALIASES = Path("data/verified/phase18b_symbol_aliases.json")
 FILES = {PANEL, FINANCIALS, MONEYFLOW, AUDIT, CSI500_MEMBERS, CSI800_MEMBERS, MEMBERSHIP_AUDIT,
          pit.ACTIONS_FILE, "reconciliation_audit.csv"}
 
@@ -426,11 +428,69 @@ def save_npz(path, arrays):
         temp.unlink(missing_ok=True)
 
 
-def one_stock(get, item, days, audit, overrides, *, evidence=None, source_hashes=None):
+def load_aliases(repo):
+    source = repo / ALIASES
+    if not source.is_file():
+        return {}, None
+    raw = source.read_bytes()
+    rows = json.loads(raw)
+    result = {r["ts_code"]: r for r in rows}
+    pit.require(len(rows) == len(result), "证券代码变更底稿重复")
+    return result, pit.digest(raw)
+
+
+def alias_limit_request(item, days, spec, raw_dir):
+    current, previous = spec["ts_code"], spec["previous_ts_code"]
+    effective = pit.stamp(spec["effective_date"])
+    published = pit.stamp(spec["announcement_date"])
+    i = bisect_left(days, effective)
+    pit.require(current == item["ts_code"] and current != previous and pit.SHSZ.fullmatch(previous)
+                and previous[-3:] == current[-3:] and published < effective and 0 < i < len(days)
+                and days[i] == effective and max(days[0], item["list_date"]) <= days[i - 1],
+                "证券代码、公告日期或历史行情区间不符")
+    hashes = reorg.verified_documents(spec["documents"], raw_dir)
+    return dict(ts_code=previous, start_date=max(days[0], item["list_date"]), end_date=days[i - 1]), hashes
+
+
+def supplement_alias_limits(get, item, days, spec, raw_dir, frames, audit):
+    params, hashes = alias_limit_request(item, days, spec, raw_dir)
+    old = dated(get, "stk_limit", params, pit.APIS["stk_limit"])
+    pit.require(old and all(row["ts_code"] == params["ts_code"] and
+                           params["start_date"] <= row["trade_date"] <= params["end_date"] for row in old),
+                "旧证券代码涨跌停为空或超出披露区间")
+    by_day = {row["trade_date"]: row for row in frames["stk_limit"]}
+    pit.require(len(by_day) == len(frames["stk_limit"]) and len({row["trade_date"] for row in old}) == len(old),
+                "新旧证券代码涨跌停项目重复")
+    daily = {row["trade_date"]: row for row in frames["daily"]}
+    added = 0
+    for row in old:
+        day = row["trade_date"]
+        if day in daily:
+            old_close = pit.number(row["pre_close"], "old_symbol_limit_reference")
+            observed = pit.number(daily[day]["pre_close"], "current_symbol_daily_reference")
+            pit.require(abs(old_close - observed) <= pit.Decimal(".005"), f"{day} 旧代码参考价与日线不符")
+        canonical = dict(row, ts_code=item["ts_code"])
+        if day in by_day:
+            pit.require(by_day[day] == canonical, "新旧证券代码涨跌停价冲突")
+        else:
+            by_day[day] = canonical
+            added += 1
+    frames["stk_limit"] = list(by_day.values())
+    audit.append(pit.audit_row(item["ts_code"], "VERIFIED_PHASE18B_SYMBOL_ALIAS",
+                               params["start_date"], params["end_date"], added,
+                               previous_ts_code=params["ts_code"], official_evidence=spec))
+    return hashes
+
+
+def one_stock(get, item, days, audit, overrides, *, evidence=None, alias=None, source_hashes=None):
     frames = {}
     for api, fields in pit.APIS.items():
         args = pit.stock_request(api, item, days)
         frames[api] = (paged(get, api, args, fields) if api == "dividend" else dated(get, api, args, fields))
+    if alias is not None:
+        alias_sources = supplement_alias_limits(get, item, days, alias, overrides.store.root / "raw", frames, audit)
+        if source_hashes is not None:
+            source_hashes.update(alias_sources)
     # Reconstitute the canonical CSV only for exact prior override evidence.
     for record in overrides.by_code.get(item["ts_code"], {}).values():
         api = Path(record["raw_file"]).parent.name
@@ -492,14 +552,15 @@ def compile_dataset(repo, output, signed_dir):
     stock_checks = {}
     issues = []
     reorganizations, reorg_manifest_sha = reorg.load_evidence(repo)
-    reorg_sources = {}
+    aliases, alias_manifest_sha = load_aliases(repo)
+    review_sources = {}
     override_store = pit.Store(output)
     overrides = pit.VerifiedOverrides(override_store, codes=incremental)
     for c in sorted(incremental):
         try:
             catalog[c] = market_catalog[c] if c in market_catalog else instruments(get, c)
             observations, audit = one_stock(get, catalog[c], days, reconciliation, overrides,
-                                            evidence=reorganizations.get(c), source_hashes=reorg_sources)
+                                            evidence=reorganizations.get(c), alias=aliases.get(c), source_hashes=review_sources)
             builder.add_stock(c, observations, audit)
             if reference := audit.get("published_reference"):
                 event, = (e for e in builder.actions[c]["events"] if e["ex_date"] == reference["ex_date"])
@@ -610,8 +671,9 @@ def compile_dataset(repo, output, signed_dir):
                                         calendar_sha256=signed["manifest"]["calendar_sha256"],
                                         csi300_manifest_sha256=pit.digest((signed_dir / "pit_manifest.json").read_bytes()),
                                         phase13_dates_sha256=pit.digest((repo / EARNINGS).read_bytes()),
-                                        receipt_sha256=archive.used, reused_sources_sha256=catalog_sources | disclosure_sources | reorg_sources,
+                                        receipt_sha256=archive.used, reused_sources_sha256=catalog_sources | disclosure_sources | review_sources,
                                         verified_reorganization_spec_sha256=reorg_manifest_sha,
+                                        verified_alias_spec_sha256=alias_manifest_sha,
                                         compiled_sha256={f: pit.digest((dest / f).read_bytes()) for f in sorted(FILES)}))
     return coverage
 
