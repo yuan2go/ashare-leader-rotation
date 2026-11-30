@@ -10,9 +10,11 @@ from research.pit import pit_dataset as pit
 DATA = Path("data/verified/phase18b_reorganizations.json")
 COMPENSATION = Path("data/verified/phase18b_pre_membership_compensation.json")
 INITIAL_SUSPENSIONS = Path("data/verified/phase18b_initial_suspensions.json")
+DEFERRED_TRANSFERS = Path("data/verified/phase18b_deferred_transfers.json")
 ACTION = "VERIFIED_PHASE18B_REORGANIZATION"
 COMPENSATION_ACTION = "VERIFIED_PHASE18B_PRE_MEMBERSHIP_COMPENSATION"
 SUSPENSION_ACTION = "VERIFIED_PHASE18B_INITIAL_LISTING_SUSPENSION"
+TRANSFER_ACTION = "VERIFIED_PHASE18B_DEFERRED_HOLDER_TRANSFER"
 
 
 def load_evidence(repo, spec=DATA):
@@ -171,3 +173,38 @@ def restore_initial_suspension(item, frames, evidence, days, first_member, raw_d
     frames["stk_limit"] = [dict(r, up_limit="", down_limit="") if r["trade_date"] == resume else r
                            for r in frames["stk_limit"]]
     return added, sources
+
+
+def isolate_deferred_transfer(frames, evidence, days, raw_dir):
+    """Separate issuer capital conversion from later ordinary-account delivery."""
+    sources = verified_documents(evidence["documents"], raw_dir)
+    announcement, record, vendor_ex, confirmed, credit = (pit.stamp(evidence[key]) for key in (
+        "disclosure_date", "record_date", "vendor_ex_date", "confirmation_date", "conservative_credit_date"))
+    pit.require(announcement < record < vendor_ex < confirmed < credit and
+                {announcement, record, vendor_ex, confirmed, credit} <= set(days) and
+                days[days.index(record) + 1] == vendor_ex and days[days.index(confirmed) + 1] == credit,
+                "过户登记或普通账户确认时间不符")
+    fields = pit.APIS["dividend"]
+    target = evidence["vendor_row_sha256"]
+    matched = [r for r in frames["dividend"] if pit.digest(pit.csv_bytes(fields, [r])) == target]
+    pit.require(len(matched) == 1, "延后过户底稿未精确匹配本次回包")
+    row = matched[0]
+    pit.require(row["ts_code"] == evidence["ts_code"] and row["div_proc"] == "实施"
+                and row["imp_ann_date"] == announcement and row["record_date"] == record
+                and row["ex_date"] == vendor_ex and not row["div_listdate"]
+                and not any(pit.number(row[key] or "0", key) for key in ("cash_div_tax", "stk_bo_rate"))
+                and Decimal(0) < pit.number(evidence["per_ten_shares"], "holder_ratio") / 10
+                < pit.number(row["stk_co_rate"], "issuer_ratio"), "延后过户源行、时点或股数不符")
+    wanted = {record, vendor_ex}
+    bars = {r["trade_date"]: r for r in frames["daily"] if r["trade_date"] in wanted}
+    factors = {r["trade_date"]: r["adj_factor"] for r in frames["adj_factor"] if r["trade_date"] in wanted}
+    bounds = [r["pre_close"] for r in frames["stk_limit"] if r["trade_date"] == vendor_ex]
+    pit.require(bars.keys() == factors.keys() == wanted and len(bounds) == 1
+                and pit.number(bars[record]["close"], "record_close")
+                == pit.number(bars[vendor_ex]["pre_close"], "next_pre_close")
+                == pit.number(bounds[0], "limit_pre_close") > 0
+                and pit.number(factors[record], "factor_before") == pit.number(factors[vendor_ex], "factor_after"),
+                "不除权安排与实际日线、涨跌停及复权因子不符")
+    frames["dividend"] = [r for r in frames["dividend"] if r is not row]
+    notice = {k: evidence[k] for k in ("notice_id", "record_date", "disclosure_date", "per_ten_shares")}
+    return notice | dict(possible_credit_dates=[credit]), sources

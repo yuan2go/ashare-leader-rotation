@@ -21,7 +21,7 @@ import numpy as np
 from research.pit import pit_csi800_dataset as ds
 from research.v2 import phase18b_muyuan_t as muyuan
 from research.v2.phase18b_csi800_factors import FACTORS, Features18B, composition, quarter_scores
-from research.v2.phase18b_csi800_study import apply_published_references, market_for, paired, replay
+from research.v2.phase18b_csi800_study import apply_published_references, equal_weight, market_for, paired, replay
 from scripts.fetch_phase18b_csi800 import (
     BudgetReached, Provider, ProviderFailure, RateLimited, collect_official_notices, official_document,
 )
@@ -203,6 +203,15 @@ class FactorTests(Offline):
         np.testing.assert_array_equal(mock.marks[:, 0], [1010, 907, 907, 924, 925])
         np.testing.assert_array_equal(mock.openmark[:, 0], [1010, 907, 907, 899, 920])
         np.testing.assert_array_equal(mock.refmark[:, 0], [1010, 907, 907, 907, 924])
+
+    def test_equal_weight_keeps_record_date_entitlement_until_confirmed_credit(self):
+        tape = SimpleNamespace(days=["2015-12-31", "2016-01-04", "2016-01-05", "2016-01-06"], n=4,
+                               codes=["A", "B"], marks=np.full((4, 2), 100), events={}, terminal={},
+                               transfer_records={1: [(0, "notice")]},
+                               transfer_credit={3: [(0, dict(notice_id="notice", per_ten_shares="0.5"))]})
+        mask = np.array([[True, False], [False, True], [False, True], [False, True]])
+        bench = equal_weight(tape, mask, 450_000)
+        np.testing.assert_array_equal(bench["nav"], [45_000_000, 45_000_000, 47_250_000])
 
     def test_paired_test_dispatches_200_draws(self):
         n = 80

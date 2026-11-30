@@ -483,7 +483,7 @@ def supplement_alias_limits(get, item, days, spec, raw_dir, frames, audit):
 
 
 def one_stock(get, item, days, audit, overrides, *, evidence=None, alias=None,
-              pre_member_compensation=None, initial_suspension=None, source_hashes=None):
+              pre_member_compensation=None, initial_suspension=None, deferred_transfer=None, source_hashes=None):
     frames = {}
     for api, fields in pit.APIS.items():
         args = pit.stock_request(api, item, days)
@@ -515,10 +515,23 @@ def one_stock(get, item, days, audit, overrides, *, evidence=None, alias=None,
         for payment in terms["payments"]:
             audit.append(pit.audit_row(item["ts_code"], reorg.COMPENSATION_ACTION, payment["record_date"],
                                       payment["pay_date"], official_evidence=payment, first_effective=first_member))
-    if evidence is None:
-        return pit.aligned_stock(item, frames, days, reconciliation=audit, overrides=overrides)
-    event, used = reorg.normalize(frames, evidence, days, overrides.store.root / "raw")
+    transfer = None
+    if deferred_transfer is not None:
+        transfer, used = reorg.isolate_deferred_transfer(frames, deferred_transfer, days, overrides.store.root / "raw")
+        if source_hashes is not None:
+            source_hashes.update(used)
+    if evidence is not None:
+        event, used = reorg.normalize(frames, evidence, days, overrides.store.root / "raw")
     observations, summary = pit.aligned_stock(item, frames, days, reconciliation=audit, overrides=overrides)
+    if transfer is not None:
+        record, credit = transfer["record_date"], transfer["possible_credit_dates"][0]
+        booked = summary["holder_transfers"].setdefault(record, [])
+        pit.require(all(n["notice_id"] != transfer["notice_id"] for n in booked), "已核验的延后过户有重复")
+        booked.append(transfer)
+        audit.append(pit.audit_row(item["ts_code"], reorg.TRANSFER_ACTION, record, credit,
+                                  official_evidence=deferred_transfer))
+    if evidence is None:
+        return observations, summary
     ex_date, resume = evidence["event_date"], evidence["resume_date"]
     pit.require(not any(o["ex_events"] for day, o in observations.items() if ex_date <= day <= resume),
                 "已核验重整期间还存在其他权益事件")
@@ -577,6 +590,7 @@ def compile_dataset(repo, output, signed_dir):
     reorganizations, reorg_manifest_sha = reorg.load_evidence(repo)
     compensation, compensation_manifest_sha = reorg.load_evidence(repo, reorg.COMPENSATION)
     suspensions, suspension_manifest_sha = reorg.load_evidence(repo, reorg.INITIAL_SUSPENSIONS)
+    transfers, transfer_manifest_sha = reorg.load_evidence(repo, reorg.DEFERRED_TRANSFERS)
     aliases, alias_manifest_sha = load_aliases(repo)
     review_sources = {}
     override_store = pit.Store(output)
@@ -587,7 +601,7 @@ def compile_dataset(repo, output, signed_dir):
             first_member = first_membership[c]
             observations, audit = one_stock(
                 get, catalog[c], days, reconciliation, overrides, evidence=reorganizations.get(c),
-                alias=aliases.get(c), source_hashes=review_sources,
+                alias=aliases.get(c), deferred_transfer=transfers.get(c), source_hashes=review_sources,
                 pre_member_compensation=(compensation[c], first_member) if c in compensation else None,
                 initial_suspension=(suspensions[c], first_member) if c in suspensions else None)
             builder.add_stock(c, observations, audit)
@@ -692,6 +706,8 @@ def compile_dataset(repo, output, signed_dir):
                                                                 if r["rule"] == reorg.COMPENSATION_ACTION}),
                     verified_initial_suspensions=sorted({r["ts_code"] for r in reconciliation
                                                          if r["rule"] == reorg.SUSPENSION_ACTION}),
+                    verified_deferred_transfers=sorted({r["ts_code"] for r in reconciliation
+                                                        if r["rule"] == reorg.TRANSFER_ACTION}),
                     moneyflow=dict(member_open_rows=int(active.sum()), complete_member_open_rows=covered,
                                    missing_fraction=1 - covered / int(active.sum())),
                     stock_issues=0, etf_issues=None, production_replay=False)
@@ -708,6 +724,7 @@ def compile_dataset(repo, output, signed_dir):
                                         verified_reorganization_spec_sha256=reorg_manifest_sha,
                                         verified_pre_membership_compensation_spec_sha256=compensation_manifest_sha,
                                         verified_initial_suspension_spec_sha256=suspension_manifest_sha,
+                                        verified_deferred_transfer_spec_sha256=transfer_manifest_sha,
                                         verified_alias_spec_sha256=alias_manifest_sha,
                                         compiled_sha256={f: pit.digest((dest / f).read_bytes()) for f in sorted(FILES)}))
     return coverage

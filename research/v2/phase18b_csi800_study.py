@@ -169,6 +169,7 @@ def equal_weight(tape, mask, capital):
     initial = value = capital * 100
     nav, gross = [], []
     held = np.zeros(len(tape.codes))
+    recorded = {}
     for i in range(first, end):
         # The prior effective membership forms today's frictionless daily equal-weight index.
         old_mark = tape.marks[i - 1].astype(float)
@@ -184,10 +185,21 @@ def equal_weight(tape, mask, capital):
         # Capital returned by terminal settlement remains cash until the next equal weighting.
         gross.append(round(value * np.abs(weight - held).sum()))
         total = float(weight @ change)
+        marked_weights = weight * change
+        for c, notice in tape.transfer_credit.get(i, ()):
+            old_shares = recorded.pop((c, notice["notice_id"]), 0.)
+            ratio = (notice["transferred_shares"] / notice["eligible_shares"] if "eligible_shares" in notice
+                     else float(notice["per_ten_shares"]) / 10)
+            credit = tape.marks[i, c] * old_shares * ratio / value
+            marked_weights[c] += credit
+            total += credit
         value *= total
         nav.append(round(value))
-        held = weight * change / total
+        held = marked_weights / total
         held[tape.terminal.get(i, [])] = 0.
+        for c, notice_id in tape.transfer_records.get(i, ()):
+            if tape.marks[i, c] > 0:
+                recorded[c, notice_id] = value * held[c] / tape.marks[i, c]
     return dict(first=first, end=end, initial=initial, nav=np.array(nav), cash=np.zeros(len(nav), dtype=int),
                 gross=sum(gross), daily_gross=np.array(gross), pnl={}, idle=None)
 
