@@ -244,6 +244,33 @@ class CollectorTests(Offline):
         return Provider(self.archive, self.root, budget, 1.15, transport=transport or self.transport,
                         clock=lambda: self.clock, pause=self.pause)
 
+    def test_reorganization_reference_can_change_without_holder_shares(self):
+        code = "002219.SZ"
+        sessions = ["20220620", "20220621", "20220622", "20220623"]
+        row = dict.fromkeys(ds.pit.APIS["dividend"], "") | dict(ts_code=code, div_proc="实施",
+                                                               record_date="20220622")
+        frames = {
+            "dividend": [row],
+            "daily": [dict(trade_date="20220621", close="3.40"),
+                      dict(trade_date="20220623", open="2.61", pre_close="2.49")],
+            "stk_limit": [dict(trade_date="20220623", pre_close="2.49")],
+            "adj_factor": [dict(trade_date="20220621", adj_factor="16.2335"),
+                           dict(trade_date="20220623", adj_factor="22.1662")],
+        }
+        evidence = dict(ts_code=code, documents=[], holder_announcement="20220620", record_date="20220622",
+                        event_date="20220623", reference_announcement="20220622", resume_date="20220623",
+                        last_open="20220621", last_close="3.40", reference_price="2.49", share_date=None,
+                        eligible_old_shares=1865236430, holder_bonus_shares=0,
+                        vendor_row_sha256=[ds.pit.digest(ds.pit.csv_bytes(ds.pit.APIS["dividend"], [row]))],
+                        official_formula=dict(total_shares_before=1865236430, capital_terms_rmb=["1793827700.21"],
+                                              conversion_shares=[1398927323]))
+        with patch.object(ds.reorg, "verified_documents", return_value={}):
+            event, _ = ds.reorg.normalize(frames, evidence, sessions, self.root)
+        self.assertEqual(float(event["reference_price"]), 2.49)
+        self.assertEqual(event["bonus_per_share"], 0)
+        self.assertEqual(frames["daily"][-1]["open"], "2.61")
+        self.assertEqual(frames["dividend"], [])
+
     def test_dated_split_throttle_budget_and_receipt_resume(self):
         fields = ("ts_code", "trade_date")
         args = dict(start_date="20230101", end_date="20230102", ts_code="000001.SZ")

@@ -54,7 +54,7 @@ def normalize(frames, evidence, days, raw_dir):
     ex_date = pit.stamp(evidence["event_date"])
     reference_ann = pit.stamp(evidence["reference_announcement"])
     resume = pit.stamp(evidence["resume_date"])
-    pit.require(announcement < record < ex_date < resume and reference_ann < ex_date and
+    pit.require(announcement < record < ex_date <= resume and reference_ann < ex_date and
                 {record, ex_date, resume} <= set(days), "重整公告、登记、除权或复牌日期不符")
 
     expected = Counter(evidence["vendor_row_sha256"])
@@ -91,17 +91,18 @@ def normalize(frames, evidence, days, raw_dir):
     eligible = Decimal(evidence["eligible_old_shares"])
     pit.require(0 <= issued < eligible, "普通股东获配基数或股数不符")
     bonus = issued / eligible
-    if bonus:
-        formula = evidence["official_formula"]
+    formula = evidence.get("official_formula")
+    if formula:
         old_shares = formula["total_shares_before"]
         numerator = previous * old_shares + sum(Decimal(x) for x in formula["capital_terms_rmb"])
         denominator = old_shares + sum(formula["conversion_shares"])
         theoretical = numerator / denominator
         pit.require(theoretical.quantize(Decimal(".01"), rounding=ROUND_HALF_UP) == reference
-                    and factors.get(ex_date) == factors[resume] and evidence["share_date"] == resume,
+                    and factors.get(ex_date) == factors[resume]
+                    and evidence["share_date"] == (resume if bonus else None),
                     "公告除权公式、普通股东上市或复权时点不符")
     else:
-        pit.require(previous == reference and factors[latest] == factors[resume],
+        pit.require(not bonus and previous == reference and factors[latest] == factors[resume],
                     "无除权重整的复牌参考价或因子发生变化")
     return dict(announce_date=announcement, cash_per_share=Decimal(0), bonus_per_share=bonus,
                 ref_cash_per_share=Decimal(0), pay_date=None, share_date=evidence["share_date"],
