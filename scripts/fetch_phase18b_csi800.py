@@ -4,6 +4,7 @@
 import argparse
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from http.client import HTTPException
 import json
 import math
@@ -34,6 +35,27 @@ class ProviderFailure(Exception):
     pass
 
 
+class RateLimited(ProviderFailure):
+    def __init__(self, retry_after):
+        super().__init__("网关限流 429")
+        self.retry_after = retry_after
+
+
+def retry_after_seconds(headers):
+    value = headers.get("Retry-After") if headers is not None else None
+    if not value:
+        return 90
+    try:
+        seconds = int(value)
+    except (TypeError, ValueError):
+        try:
+            until = parsedate_to_datetime(value)
+            seconds = math.ceil((until - datetime.now(timezone.utc)).total_seconds())
+        except (TypeError, ValueError, OverflowError):
+            return 90
+    return max(60, seconds)
+
+
 class Provider:
     def __init__(self, archive, settings_root, budget, interval, *, transport=None,
                  clock=time.monotonic, pause=time.sleep):
@@ -46,8 +68,15 @@ class Provider:
         self.budget, self.interval = budget, interval
         self.requests, self.minimum = 0, None
         self.dispatch_lock = Lock()
+        self.retry_after = None
         # The first dispatch also waits, including a restart immediately after a budget stop.
         self.last = self.clock()
+
+    def limited(self, headers):
+        cooldown = retry_after_seconds(headers)
+        with self.dispatch_lock:
+            self.retry_after = max(self.retry_after or 0, cooldown)
+        return RateLimited(self.retry_after)
 
     def get(self, api, params, fields, *, refresh_empty=False):
         pit.require(api in ALLOWLIST and not (api == "income" and "basic_eps" in fields), "接口或字段未获授权")
@@ -58,6 +87,8 @@ class Provider:
         except ds.Missing:
             pass
         with self.dispatch_lock:
+            if self.retry_after is not None:
+                raise RateLimited(self.retry_after)
             if self.requests >= self.budget:
                 raise BudgetReached
             if not self.client.configured:
@@ -77,8 +108,11 @@ class Provider:
             self.requests += 1
         try:
             with self.transport(req, timeout=30) as response:
+                headers = getattr(response, "headers", None)
                 raw = response.read()
         except HTTPError as exc:
+            if exc.code == 429:
+                raise self.limited(exc.headers) from None
             raise ProviderFailure(f"HTTP {exc.code}") from None
         except (OSError, HTTPException):
             raise ProviderFailure("传输失败") from None
@@ -89,6 +123,8 @@ class Provider:
             body = json.loads(decoded)
             if body["code"] != 0:
                 code = body["code"]
+                if code == 429:
+                    raise self.limited(headers)
                 raise ProviderFailure(f"服务拒绝，代码 {code}" if type(code) is int else "服务拒绝")
             data = body["data"]
             # Retain the provider's rows and pagination flag. Free-text gateway messages are discarded.
@@ -118,12 +154,15 @@ def collect(args):
                     historical_incremental_stocks=0)
     previous = ds.status(args.output).get("total_dispatched", 0)
     state = "collection_complete"
+    retry_after = None
     errors = []
     terminal_archive = None
 
     def attempt(api, key, fetch):
         try:
             return fetch()
+        except RateLimited:
+            raise
         except (ProviderFailure, pit.Invalid) as exc:
             errors.append(dict(api=api, task=key, issue=str(exc)))
             if len(errors) >= 5 and progress["index_months"] == 0 and progress["financial_periods"] == 0:
@@ -204,6 +243,12 @@ def collect(args):
                             pending.add(pool.submit(collect_stock, code))
     except BudgetReached:
         state = "request_budget_reached"
+    except RateLimited as exc:
+        state = "rate_limited"
+        retry_after = exc.retry_after
+        errors.append(dict(issue=str(exc)))
+    except KeyboardInterrupt:
+        state = "interrupted"
     except ProviderFailure as exc:
         state = "provider_blocked"
         errors.append(dict(issue=str(exc)))
@@ -211,7 +256,7 @@ def collect(args):
         state = "collection_incomplete"
     report = dict(status=state, market_http_requests=provider.requests, request_budget=args.max_requests,
                   total_dispatched=previous + provider.requests, minimum_dispatch_interval=provider.minimum,
-                  progress=progress, terminal_archive=terminal_archive, failures=errors)
+                  progress=progress, terminal_archive=terminal_archive, retry_after_seconds=retry_after, failures=errors)
     ds.write_status(args.output, **report)
     print(json.dumps(report, ensure_ascii=False))
     return 0 if state == "collection_complete" else 2

@@ -22,7 +22,7 @@ from research.pit import pit_csi800_dataset as ds
 from research.v2 import phase18b_muyuan_t as muyuan
 from research.v2.phase18b_csi800_factors import FACTORS, Features18B, composition, quarter_scores
 from research.v2.phase18b_csi800_study import market_for, paired, replay
-from scripts.fetch_phase18b_csi800 import BudgetReached, Provider, ProviderFailure
+from scripts.fetch_phase18b_csi800 import BudgetReached, Provider, ProviderFailure, RateLimited
 from scripts.run_phase5a_multi_shadow import forbid_http
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -267,6 +267,21 @@ class CollectorTests(Offline):
         self.assertEqual(provider.requests, 5)
         self.assertEqual(len(self.dispatch), 5)
         self.assertGreaterEqual(provider.minimum, 1.15)
+
+    def test_gateway_429_stops_fresh_dispatch_and_exposes_retry_after(self):
+        @contextmanager
+        def throttle(request, **kwargs):
+            response = BytesIO(b'{"code":429,"msg":"provider text not used"}')
+            response.headers = {"Retry-After": "120"}
+            yield response
+
+        provider = self.provider(10, throttle)
+        for code in ("000001.SZ", "000002.SZ"):
+            with self.assertRaises(RateLimited) as error:
+                provider.get("moneyflow", {"ts_code": code}, ("ts_code",))
+            self.assertEqual(error.exception.retry_after, 120)
+        self.assertEqual(provider.requests, 1)
+        self.assertFalse(self.archive.root.exists())
 
     def test_financial_full_page_fetches_the_next_offset(self):
         period = "20251231"
