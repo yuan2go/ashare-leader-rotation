@@ -26,7 +26,7 @@ from scripts.run_phase5a_multi_shadow import forbid_http
 from tushare_client import NoRedirect, TushareClient
 
 INTERVAL = 1.15
-ALLOWLIST = {"index_weight", "stock_basic", "moneyflow", "fina_indicator_vip",
+ALLOWLIST = {"index_weight", "disclosure_date", "stock_basic", "moneyflow", "fina_indicator_vip",
              "income", "balancesheet", *pit.APIS}
 
 
@@ -300,8 +300,25 @@ def collect(args):
             progress["historical_pool_stocks"] = len(codes)
             progress["historical_incremental_stocks"] = len(set(codes) - catalog.keys())
             market_catalog, _ = ds.signed_catalog(args.output, signed)
-            references, _ = ds.signed_disclosures(ROOT, args.output, set(codes), ds.phase13_dates(ROOT))
-            checks = set(ds.statement_targets(financial, set(codes), references))
+            pool_codes = set(codes)
+            references, _ = ds.signed_disclosures(ROOT, args.output, pool_codes, ds.phase13_dates(ROOT))
+            early = []
+            early_periods = 0
+            for period in ds.EARLY_DISCLOSURE_PERIODS:
+                try:
+                    available = ds.early_disclosure_period(provider.get, period)
+                except RateLimited:
+                    raise
+                except (ProviderFailure, pit.Invalid):
+                    # Unavailable supplementary evidence leaves those checks with the single-stock endpoints.
+                    continue
+                early.extend(available)
+                early_periods += bool(available)
+            early_references = ds.early_disclosure_dates(early, pool_codes)
+            references = early_references | references
+            progress["supplemental_early_disclosure_periods"] = early_periods
+            progress["supplemental_early_disclosure_pairs"] = len(early_references)
+            checks = set(ds.statement_targets(financial, pool_codes, references))
             progress["statement_stocks_required"] = len(checks)
             progress["reused_signed_catalog_stocks"] = len((set(codes) - catalog.keys()) & market_catalog.keys())
             def collect_stock(code):

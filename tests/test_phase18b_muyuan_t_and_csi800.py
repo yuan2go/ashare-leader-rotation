@@ -426,6 +426,26 @@ class CollectorTests(Offline):
         with self.assertRaisesRegex(ds.pit.Invalid, "摘要不符"):
             ds.signed_disclosures(self.root, self.root, {symbol}, {})
 
+    def test_early_disclosure_uses_report_period_and_preserves_next_day_availability(self):
+        period, symbol = "20140331", "000155.SZ"
+        first = dict.fromkeys(ds.DISCLOSURE_FIELDS, "") | dict(ts_code=symbol, end_date=period,
+                                                               actual_date="20140430")
+        query = []
+
+        def get(api, params, fields):
+            query.append((api, params, fields))
+            return [first], False
+
+        rows = ds.early_disclosure_period(get, period)
+        published = ds.early_disclosure_dates(rows, {symbol})
+        initial = dict.fromkeys(ds.FINANCE, "") | dict(ts_code=symbol, end_date=period, ann_date="20140429",
+                                                       update_flag="0")
+        self.assertEqual(published, {(symbol, period): "20140430"})
+        self.assertEqual(ds.statement_targets([initial], {symbol}, published), [])
+        canonical, _ = next(ds.quarter_rows([initial], {symbol}, published))
+        self.assertEqual(canonical["visible_after"], "20140430")
+        self.assertEqual(query, [("disclosure_date", dict(end_date=period, limit=3000, offset=0), ds.DISCLOSURE_FIELDS)])
+
     def test_echoed_credentials_and_disallowed_api_fail_before_persistence(self):
         @contextmanager
         def echo(request, **kwargs):

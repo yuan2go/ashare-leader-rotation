@@ -20,12 +20,14 @@ FLOW = tuple("ts_code trade_date buy_sm_amount sell_sm_amount buy_md_amount sell
              "sell_lg_amount buy_elg_amount sell_elg_amount net_mf_amount".split())
 FINANCE = tuple("ts_code ann_date end_date roe roe_dt q_roe q_eps q_dtprofit q_netprofit_yoy "
                 "q_sales_yoy update_flag".split())
+DISCLOSURE_FIELDS = tuple("ts_code ann_date end_date pre_date actual_date modify_date".split())
+EARLY_DISCLOSURE_PERIODS = ("20140331", "20140630", "20140930")
 INCOME = tuple("ts_code ann_date f_ann_date end_date report_type update_flag n_income_attr_p".split())
 BALANCE = tuple("ts_code ann_date f_ann_date end_date report_type update_flag total_hldr_eqy_exc_min_int".split())
 FREEZE = pit.FREEZE
 PERIODS = tuple(f"{y}{q}" for y in range(2014, 2027) for q in ("0331", "0630", "0930", "1231")
                 if f"{y}{q}" <= "20260930")
-CAPS = {"index_weight": 5000, "moneyflow": 6000, "fina_indicator_vip": 12000, "daily": 6000,
+CAPS = {"index_weight": 5000, "disclosure_date": 3000, "moneyflow": 6000, "fina_indicator_vip": 12000, "daily": 6000,
         "stk_limit": 5800, "dividend": 2000, "income": 2000, "balancesheet": 2000}
 PANEL = "pit_csi800_panel.npz"
 FINANCIALS = "pit_csi800_financials.npz"
@@ -373,6 +375,20 @@ def signed_disclosures(repo, output, codes, references):
     return expanded | references, hashes
 
 
+def early_disclosure_period(get, period):
+    pit.require(period in EARLY_DISCLOSURE_PERIODS, "补充公告日超出已批准报告期")
+    rows = paged(get, "disclosure_date", dict(end_date=period, limit=3000, offset=0), DISCLOSURE_FIELDS)
+    pit.require(all(r["end_date"].replace("-", "") == period for r in rows), "补充披露日跨报告期")
+    return rows
+
+
+def early_disclosure_dates(rows, codes):
+    from scripts.fetch_phase13_earnings_dates import clean
+
+    selected, _ = clean(rows, codes)
+    return {(c, p.replace("-", "")): row["actual_date"].replace("-", "") for (c, p), row in selected.items()}
+
+
 def statement_targets(finance, codes, references):
     return sorted({row["ts_code"] for row, _ in quarter_rows(finance, codes, references)
                    if row is not None and (row["ts_code"], row["end_date"]) not in references})
@@ -521,6 +537,17 @@ def compile_dataset(repo, output, signed_dir):
     finance = [r for period in PERIODS for r in finance_period(get, period)]
     base_references = phase13_dates(repo)
     references, disclosure_sources = signed_disclosures(repo, output, builder.code_index, base_references)
+    early = []
+    early_periods = 0
+    for period in EARLY_DISCLOSURE_PERIODS:
+        try:
+            rows = early_disclosure_period(get, period)
+        except Missing:
+            continue
+        early.extend(rows)
+        early_periods += bool(rows)
+    early_references = early_disclosure_dates(early, builder.code_index)
+    references = early_references | references
     checks = statement_targets(finance, builder.code_index, references)
     extra_disclosure_pairs = len(references.keys() - base_references.keys())
     income, equity = {}, set()
@@ -560,7 +587,9 @@ def compile_dataset(repo, output, signed_dir):
 
     matched_equity = sum((r["ts_code"], r["end_date"]) in equity for r in records)
     observed_fin = dict(financial_audit, single_stock_checks=len(checks), net_asset_matches=matched_equity,
-                        extra_signed_disclosure_pairs=extra_disclosure_pairs,
+                        extra_signed_disclosure_pairs=extra_disclosure_pairs - len(early_references),
+                        supplemental_early_disclosure_periods=early_periods,
+                        supplemental_early_disclosure_pairs=len(early_references),
                         net_asset_field="total_hldr_eqy_exc_min_int",
                         period_count=len(PERIODS), symbols=len(set(finance_arrays["ts_code"])),
                         first_version_revision_coverage=(financial_audit["flag_observed"] / financial_audit["input_rows"]
