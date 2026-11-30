@@ -4,17 +4,17 @@
   "status": "blocked",
   "verdict": null,
   "reason": "冻结期成分已生效覆盖；完整逐股行情、财报核对和资金流仍待续采",
-  "collection_status": "request_budget_reached",
+  "collection_status": "rate_limited",
   "progress": {
     "index_months": 142,
     "financial_periods": 51,
-    "incremental_prices": 185,
-    "moneyflow_stocks": 327,
-    "statement_stocks": 28,
+    "incremental_prices": 395,
+    "moneyflow_stocks": 644,
+    "statement_stocks": 88,
     "effective_index_months": 142,
     "historical_pool_stocks": 1462,
     "historical_incremental_stocks": 822,
-    "official_notice_pdfs": 11,
+    "official_notice_pdfs": 46,
     "supplemental_early_disclosure_periods": 3,
     "supplemental_early_disclosure_pairs": 3471,
     "statement_stocks_required": 386,
@@ -54,17 +54,17 @@
   "compile_exit_code": 2,
   "followup_checkpoint": {
     "status": "collecting",
-    "last_settled_dispatches": 2617,
+    "last_settled_dispatches": 4321,
     "settled_progress": {
       "index_months": 142,
       "financial_periods": 51,
-      "incremental_prices": 185,
-      "moneyflow_stocks": 327,
-      "statement_stocks": 28,
+      "incremental_prices": 395,
+      "moneyflow_stocks": 644,
+      "statement_stocks": 88,
       "effective_index_months": 142,
       "historical_pool_stocks": 1462,
       "historical_incremental_stocks": 822,
-      "official_notice_pdfs": 11,
+      "official_notice_pdfs": 46,
       "supplemental_early_disclosure_periods": 3,
       "supplemental_early_disclosure_pairs": 3471,
       "statement_stocks_required": 386,
@@ -79,10 +79,9 @@
       "status": "unpublished"
     },
     "incremental_quote_audit": {
-      "passed": 189,
-      "missing": 631,
-      "unresolved": 2,
-      "market_http_requests": 0,
+      "passed": 403,
+      "missing": 418,
+      "unresolved": 1,
       "examples": {
         "000155.SZ": {
           "verified_sources": 4,
@@ -119,14 +118,32 @@
           "open_days": 2807,
           "historical_symbol": "000043.SZ",
           "effective_date": "20191216"
+        },
+        "002192.SZ": {
+          "first_effective": "20230103",
+          "pre_membership_payments": 3,
+          "vendor_rows": 4
+        },
+        "002219.SZ": {
+          "reference_price": 2.49,
+          "holder_bonus_shares": 0
+        },
+        "002309.SZ": {
+          "reference_price": 2.44,
+          "holder_bonus_shares": 0
+        },
+        "002506.SZ": {
+          "trading_suspension_sessions": 149,
+          "unlimited_resume": "20150812",
+          "reference_price": 1.22
         }
       },
+      "market_http_requests": 0,
       "unresolved_symbols": [
-        "002192.SZ",
-        "002219.SZ"
+        "300116.SZ"
       ]
     },
-    "official_pdfs": 11,
+    "official_pdfs": 46,
     "collection_batches": [
       {
         "status": "request_budget_reached",
@@ -434,10 +451,288 @@
         "failure_counts": {
           "传输失败": 20
         }
+      },
+      {
+        "status": "request_budget_reached",
+        "market_http_requests": 220,
+        "request_budget": 220,
+        "total_dispatched": 2837,
+        "minimum_dispatch_interval": 4.0,
+        "progress": {
+          "index_months": 142,
+          "financial_periods": 51,
+          "incremental_prices": 219,
+          "moneyflow_stocks": 363,
+          "statement_stocks": 30,
+          "effective_index_months": 142,
+          "historical_pool_stocks": 1462,
+          "historical_incremental_stocks": 822,
+          "official_notice_pdfs": 11,
+          "supplemental_early_disclosure_periods": 3,
+          "supplemental_early_disclosure_pairs": 3471,
+          "statement_stocks_required": 386,
+          "reused_signed_catalog_stocks": 822
+        },
+        "terminal_archive": {
+          "month": "202611",
+          "observed": null,
+          "effective": null,
+          "raw": 0,
+          "excluded_star": 0,
+          "status": "unpublished"
+        },
+        "retry_after_seconds": null,
+        "exit_code": 2,
+        "rate_interval": 4.0,
+        "failure_counts": {
+          "传输失败": 6
+        }
+      },
+      {
+        "status": "request_budget_reached",
+        "market_http_requests": 220,
+        "request_budget": 220,
+        "total_dispatched": 3057,
+        "minimum_dispatch_interval": 4.0,
+        "progress": {
+          "index_months": 142,
+          "financial_periods": 51,
+          "incremental_prices": 250,
+          "moneyflow_stocks": 404,
+          "statement_stocks": 32,
+          "effective_index_months": 142,
+          "historical_pool_stocks": 1462,
+          "historical_incremental_stocks": 822,
+          "official_notice_pdfs": 18,
+          "supplemental_early_disclosure_periods": 3,
+          "supplemental_early_disclosure_pairs": 3471,
+          "statement_stocks_required": 386,
+          "reused_signed_catalog_stocks": 822
+        },
+        "terminal_archive": {
+          "month": "202611",
+          "observed": null,
+          "effective": null,
+          "raw": 0,
+          "excluded_star": 0,
+          "status": "unpublished"
+        },
+        "retry_after_seconds": null,
+        "exit_code": 2,
+        "rate_interval": 4.0,
+        "failure_counts": {}
+      },
+      {
+        "status": "request_budget_reached",
+        "market_http_requests": 220,
+        "request_budget": 220,
+        "total_dispatched": 3277,
+        "minimum_dispatch_interval": 4.0,
+        "progress": {
+          "index_months": 142,
+          "financial_periods": 51,
+          "incremental_prices": 274,
+          "moneyflow_stocks": 449,
+          "statement_stocks": 35,
+          "effective_index_months": 142,
+          "historical_pool_stocks": 1462,
+          "historical_incremental_stocks": 822,
+          "official_notice_pdfs": 31,
+          "supplemental_early_disclosure_periods": 3,
+          "supplemental_early_disclosure_pairs": 3471,
+          "statement_stocks_required": 386,
+          "reused_signed_catalog_stocks": 822
+        },
+        "terminal_archive": {
+          "month": "202611",
+          "observed": null,
+          "effective": null,
+          "raw": 0,
+          "excluded_star": 0,
+          "status": "unpublished"
+        },
+        "retry_after_seconds": null,
+        "exit_code": 2,
+        "rate_interval": 4.0,
+        "failure_counts": {}
+      },
+      {
+        "status": "request_budget_reached",
+        "market_http_requests": 220,
+        "request_budget": 220,
+        "total_dispatched": 3497,
+        "minimum_dispatch_interval": 4.0,
+        "progress": {
+          "index_months": 142,
+          "financial_periods": 51,
+          "incremental_prices": 303,
+          "moneyflow_stocks": 488,
+          "statement_stocks": 37,
+          "effective_index_months": 142,
+          "historical_pool_stocks": 1462,
+          "historical_incremental_stocks": 822,
+          "official_notice_pdfs": 31,
+          "supplemental_early_disclosure_periods": 3,
+          "supplemental_early_disclosure_pairs": 3471,
+          "statement_stocks_required": 386,
+          "reused_signed_catalog_stocks": 822
+        },
+        "terminal_archive": {
+          "month": "202611",
+          "observed": null,
+          "effective": null,
+          "raw": 0,
+          "excluded_star": 0,
+          "status": "unpublished"
+        },
+        "retry_after_seconds": null,
+        "exit_code": 2,
+        "rate_interval": 4.0,
+        "failure_counts": {}
+      },
+      {
+        "status": "request_budget_reached",
+        "market_http_requests": 220,
+        "request_budget": 220,
+        "total_dispatched": 3717,
+        "minimum_dispatch_interval": 4.0,
+        "progress": {
+          "index_months": 142,
+          "financial_periods": 51,
+          "incremental_prices": 328,
+          "moneyflow_stocks": 532,
+          "statement_stocks": 49,
+          "effective_index_months": 142,
+          "historical_pool_stocks": 1462,
+          "historical_incremental_stocks": 822,
+          "official_notice_pdfs": 31,
+          "supplemental_early_disclosure_periods": 3,
+          "supplemental_early_disclosure_pairs": 3471,
+          "statement_stocks_required": 386,
+          "reused_signed_catalog_stocks": 822
+        },
+        "terminal_archive": {
+          "month": "202611",
+          "observed": null,
+          "effective": null,
+          "raw": 0,
+          "excluded_star": 0,
+          "status": "unpublished"
+        },
+        "retry_after_seconds": null,
+        "exit_code": 2,
+        "rate_interval": 4.0,
+        "failure_counts": {}
+      },
+      {
+        "status": "request_budget_reached",
+        "market_http_requests": 220,
+        "request_budget": 220,
+        "total_dispatched": 3937,
+        "minimum_dispatch_interval": 4.0,
+        "progress": {
+          "index_months": 142,
+          "financial_periods": 51,
+          "incremental_prices": 347,
+          "moneyflow_stocks": 564,
+          "statement_stocks": 81,
+          "effective_index_months": 142,
+          "historical_pool_stocks": 1462,
+          "historical_incremental_stocks": 822,
+          "official_notice_pdfs": 46,
+          "supplemental_early_disclosure_periods": 3,
+          "supplemental_early_disclosure_pairs": 3471,
+          "statement_stocks_required": 386,
+          "reused_signed_catalog_stocks": 822
+        },
+        "terminal_archive": {
+          "month": "202611",
+          "observed": null,
+          "effective": null,
+          "raw": 0,
+          "excluded_star": 0,
+          "status": "unpublished"
+        },
+        "retry_after_seconds": null,
+        "exit_code": 2,
+        "rate_interval": 4.0,
+        "failure_counts": {}
+      },
+      {
+        "status": "request_budget_reached",
+        "market_http_requests": 220,
+        "request_budget": 220,
+        "total_dispatched": 4157,
+        "minimum_dispatch_interval": 4.0,
+        "progress": {
+          "index_months": 142,
+          "financial_periods": 51,
+          "incremental_prices": 373,
+          "moneyflow_stocks": 613,
+          "statement_stocks": 86,
+          "effective_index_months": 142,
+          "historical_pool_stocks": 1462,
+          "historical_incremental_stocks": 822,
+          "official_notice_pdfs": 46,
+          "supplemental_early_disclosure_periods": 3,
+          "supplemental_early_disclosure_pairs": 3471,
+          "statement_stocks_required": 386,
+          "reused_signed_catalog_stocks": 822
+        },
+        "terminal_archive": {
+          "month": "202611",
+          "observed": null,
+          "effective": null,
+          "raw": 0,
+          "excluded_star": 0,
+          "status": "unpublished"
+        },
+        "retry_after_seconds": null,
+        "exit_code": 2,
+        "rate_interval": 4.0,
+        "failure_counts": {}
+      },
+      {
+        "status": "rate_limited",
+        "market_http_requests": 164,
+        "request_budget": 220,
+        "total_dispatched": 4321,
+        "minimum_dispatch_interval": 4.0,
+        "progress": {
+          "index_months": 142,
+          "financial_periods": 51,
+          "incremental_prices": 395,
+          "moneyflow_stocks": 644,
+          "statement_stocks": 88,
+          "effective_index_months": 142,
+          "historical_pool_stocks": 1462,
+          "historical_incremental_stocks": 822,
+          "official_notice_pdfs": 46,
+          "supplemental_early_disclosure_periods": 3,
+          "supplemental_early_disclosure_pairs": 3471,
+          "statement_stocks_required": 386,
+          "reused_signed_catalog_stocks": 822
+        },
+        "terminal_archive": {
+          "month": "202611",
+          "observed": null,
+          "effective": null,
+          "raw": 0,
+          "excluded_star": 0,
+          "status": "unpublished"
+        },
+        "retry_after_seconds": 90,
+        "exit_code": 2,
+        "rate_interval": 4.0,
+        "failure_counts": {
+          "传输失败": 1,
+          "网关限流 429": 1
+        }
       }
     ],
     "interrupted_batch_requests_unavailable": true,
     "research_evaluation_completed": false,
-    "market_http_requests_in_offline_audit": 0
+    "market_http_requests_in_offline_audit": 0,
+    "post_limit_rate_interval_seconds": 6.0
   }
 }
