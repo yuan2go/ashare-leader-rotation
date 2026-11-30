@@ -83,7 +83,7 @@ class Archive:
         raw = json.dumps(dict(code=0, data=data), ensure_ascii=False, allow_nan=False,
                          separators=(",", ":")).encode()
         receipt = dict(api=api, params=params, fields=list(fields), retrieved_utc=retrieved,
-                       rows=len(data["items"]), body_sha256=pit.digest(raw))
+                       rows=len(data["items"]), has_more=data.get("has_more") is True, body_sha256=pit.digest(raw))
         metadata = json.dumps(receipt, ensure_ascii=False)
         pit.require(not secret_in(raw.decode(), secrets) and not secret_in(metadata, secrets),
                     "回包或凭证含私密配置")
@@ -633,7 +633,8 @@ def compile_dataset(repo, output, signed_dir):
                 lo = builder.day_index[effective]
                 hi = np.searchsorted(builder.arrays["dates"], effective[:6] + "32")
                 mask[lo:hi, builder.code_index[c]] = True
-        pit.require(mask[-1].any(), f"{key} 冻结日缺生效成分")
+        first = min(row["effective_from_date"] for row in rows if row["effective_from_date"])
+        pit.require(mask[builder.day_index[first]:].any(axis=1).all(), f"{key} 生效区间有缺失截面")
         builder.arrays[key] = mask
     builder.arrays["mainboard"] = np.asarray([catalog[c]["board"] == "主板" if "board" in catalog[c]
                                             else pit.board(c, catalog[c]["market"]) == "主板" for c in codes])

@@ -2,13 +2,13 @@
 """Offline Phase 18B checks for causal features, market mechanics and release evidence."""
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 import gzip
 from hashlib import sha256
-from io import BytesIO
+from io import BytesIO, StringIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,12 +19,14 @@ from unittest.mock import patch
 import numpy as np
 
 from research.pit import pit_csi800_dataset as ds
+from research.pit.phase18b_collection_progress import Progress, estimate
 from research.v2 import phase18b_muyuan_t as muyuan
 from research.v2.phase18b_csi800_factors import FACTORS, Features18B, composition, quarter_scores
 from research.v2.phase18b_csi800_study import apply_published_references, equal_weight, market_for, paired, replay
 from scripts.fetch_phase18b_csi800 import (
-    BudgetReached, Provider, ProviderFailure, RateLimited, collect_official_notices, official_document,
+    BudgetReached, Provider, ProviderFailure, RateLimited, collect_official_notices, collect_terminal, official_document,
 )
+from scripts import fetch_phase18b_csi800 as collector
 from scripts.run_phase5a_multi_shadow import forbid_http
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -424,6 +426,50 @@ class CollectorTests(Offline):
         self.assertEqual(audit["202611"]["status"], "unpublished")
         self.assertEqual({r["effective_from_date"] for r in rows}, {"20261102"})
 
+    def test_terminal_fetch_is_opt_in_and_empty_is_warning(self):
+        days = ["20261030", "20261102", "20261120"]
+        calls = []
+
+        def get(api, params, fields, *, refresh_empty):
+            calls.append((api, params, refresh_empty))
+            return [], False
+
+        warnings = []
+        provider = SimpleNamespace(get=get)
+        collect_terminal(provider, days, warnings)
+        self.assertEqual((calls, warnings), ([], []))
+        collect_terminal(provider, days, warnings, include=True)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][1]["start_date"], "20261101")
+        self.assertFalse(warnings[0]["terminal_month_snapshot_available"])
+
+    def test_progress_cold_start_rolling_rate_budget_stop_and_completion(self):
+        progress = Progress(self.root, previous=1200, budget=10, interval=1.25)
+        progress.phase(dict(incremental_prices={"000001.SZ": 0, "000002.SZ": 4, "000003.SZ": 8}), stocks=True)
+        with redirect_stderr(StringIO()) as stream:
+            progress.write()
+            cold = json.loads(progress.path.read_bytes())
+            for i in range(1, 11):
+                progress.dispatch(i, i * 2.)
+            progress.mark("incremental_prices", "000002.SZ", True)
+            progress.write("request_budget_reached")
+            stopped = json.loads(progress.path.read_bytes())
+            progress.mark("incremental_prices", "000003.SZ", True)
+            progress.write("collection_complete")
+        complete = json.loads(progress.path.read_bytes())
+        self.assertEqual((cold["batch_seconds"], cold["remaining_seconds"]), (12.5, 15))
+        self.assertEqual(stopped["total_dispatched"], 1210)
+        self.assertGreater(stopped["average_seconds_per_request"], 1.25)
+        self.assertEqual(stopped["batch_seconds"], 0)
+        self.assertEqual(stopped["stages"]["incremental_prices"]["remaining"], 1)
+        self.assertEqual(complete["remaining_seconds"], 0)
+        self.assertIn("[####################]", stream.getvalue())
+        self.assertEqual(estimate(0, 0, 0, 1.25)["batch_seconds"], 0)
+        self.assertEqual(estimate(3, 0, 0, 1.25)["batch_seconds"], 3.75)
+        unlimited = self.provider(0)
+        unlimited.get("daily", dict(start_date="20261120", end_date="20261120"), ("ts_code", "trade_date"))
+        self.assertEqual(unlimited.requests, 1)
+
     def test_freeze_panel_verifies_with_empty_november_archive(self):
         days = ["20261030", "20261102", "20261120"]
         csi300, csi500 = "000001.SZ", "000002.SZ"
@@ -451,8 +497,8 @@ class CollectorTests(Offline):
 
         prior = [[ds.CSI500, days[0], csi500, ".2"]]
         prior += [[ds.CSI500, days[0], f"{688000+i}.SH", ".2"] for i in range(1, 500)]
-        for _, expected, _, params in ds.month_requests(days):
-            save("index_weight", params, ds.pit.WEIGHT, prior if expected else [])
+        month, terminal = tuple(ds.month_requests(days))
+        save("index_weight", month[-1], ds.pit.WEIGHT, prior)
         period = "20260930"
         save("fina_indicator_vip", {"period": period}, ds.FINANCE,
              [[c, "20261028", period, *([1] * 7), "0"] for c in codes])
@@ -465,12 +511,18 @@ class CollectorTests(Offline):
               patch.object(ds, "PERIODS", (period,)),
               patch.object(ds, "phase13_dates", return_value=references)):
             coverage = ds.compile_dataset(self.root, self.root, signed)
+            self.assertEqual(coverage["memberships"]["csi500_months"]["202611"]["status"], "not_collected")
+            save("index_weight", terminal[-1], ds.pit.WEIGHT, [])
+            coverage = ds.compile_dataset(self.root, self.root, signed)
         self.assertEqual(coverage["memberships"]["effective_complete"], 1)
         self.assertFalse(coverage["memberships"]["terminal_snapshot_available"])
         self.assertEqual(ds.verify(self.root / "compiled", verify_receipts=True)["status"], "verified")
         with np.load(self.root / "compiled" / ds.PANEL, allow_pickle=False) as compiled:
             np.testing.assert_array_equal(compiled["is_csi500_pit"][-1], [False, True])
             np.testing.assert_array_equal(compiled["is_csi800_pit"][-1], [True, True])
+        self.archive.paths("index_weight", month[-1], ds.pit.WEIGHT)[1].unlink()
+        with patch.object(ds.pit, "market_days", return_value=days), redirect_stderr(StringIO()):
+            self.assertEqual(collector.main(["--compile", "--output", str(self.root), "--signed", str(signed)]), 2)
 
     def test_signed_disclosure_pages_extend_only_audited_dates(self):
         from scripts.fetch_phase13_earnings_dates import FIELDS, LIMIT
