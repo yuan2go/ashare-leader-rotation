@@ -30,6 +30,7 @@ PANEL = "pit_csi800_panel.npz"
 FINANCIALS = "pit_csi800_financials.npz"
 MONEYFLOW = "pit_csi800_moneyflow.npz"
 AUDIT = "pit_csi800_coverage.json"
+INPUT_ISSUES = "pit_csi800_stock_input_issues.json"
 MANIFEST = "pit_csi800_manifest.json"
 CSI500_MEMBERS = "pit_csi500_membership_monthly.csv"
 CSI800_MEMBERS = "pit_csi800_membership_monthly.csv"
@@ -436,13 +437,15 @@ def compile_dataset(repo, output, signed_dir):
     incremental = set(codes) - set(original)
     dest = output / "compiled"
     dest.mkdir(parents=True, exist_ok=True)
+    market_catalog, catalog_sources = signed_catalog(output, signed["manifest"])
     terminal_published = bool(month_audit[days[-1][:6]]["raw"])
     dated_csi500 = sum(bool(m["effective"]) for m in month_audit.values())
     membership_audit.update(csi500_months=month_audit, effective_complete=dated_csi500,
                             requested_months=len(month_audit), terminal_snapshot_available=terminal_published,
                             membership_rows_500=len(csi500), membership_rows_800=len(merged),
                             overwrite_count=0, reused_csi300_stocks=len(codes) - len(incremental),
-                            incremental_stocks=len(incremental), csi800_stocks=len(codes))
+                            incremental_stocks=len(incremental), csi800_stocks=len(codes),
+                            reused_signed_catalog_stocks=len(incremental & market_catalog.keys()))
     csv_outputs = {CSI500_MEMBERS: pit.csv_bytes(pit.MEMBERSHIP, csi500),
                    CSI800_MEMBERS: pit.csv_bytes((*pit.MEMBERSHIP, "source_index"), merged)}
     for name, content in csv_outputs.items():
@@ -451,19 +454,26 @@ def compile_dataset(repo, output, signed_dir):
                                                else "effective_through_freeze_terminal_unpublished",
                                                compiled_sha256={k: pit.digest(v) for k, v in csv_outputs.items()}))
     catalog = {r["ts_code"]: r for r in csv_rows(signed_dir / "pit_universe_catalog.csv")}
-    market_catalog, catalog_sources = signed_catalog(output, signed["manifest"])
-    catalog.update((c, market_catalog[c] if c in market_catalog else instruments(get, c))
-                   for c in sorted(incremental))
-    membership_audit["reused_signed_catalog_stocks"] = len(incremental & market_catalog.keys())
     builder = pit.PanelCompiler(days, codes, ())
     reconciliation = []
     stock_checks = {}
+    issues = []
     override_store = pit.Store(output)
     overrides = pit.VerifiedOverrides(override_store, codes=incremental)
     for c in sorted(incremental):
-        observations, audit = one_stock(get, catalog[c], days, reconciliation, overrides)
-        builder.add_stock(c, observations, audit)
-        stock_checks[c] = {k: audit[k] for k in ("open_days", "interface_rows")}
+        try:
+            catalog[c] = market_catalog[c] if c in market_catalog else instruments(get, c)
+            observations, audit = one_stock(get, catalog[c], days, reconciliation, overrides)
+            builder.add_stock(c, observations, audit)
+            stock_checks[c] = {k: audit[k] for k in ("open_days", "interface_rows")}
+        except pit.Invalid as exc:
+            issues.append(dict(ts_code=c, kind="missing_receipt" if isinstance(exc, Missing) else "invalid_input",
+                               detail=str(exc)))
+    if issues:
+        pit.write_json(dest / INPUT_ISSUES, dict(status="blocked", freeze=FREEZE,
+                       verified_incremental_stocks=len(stock_checks), expected_incremental_stocks=len(incremental),
+                       stock_issues=len(issues), issues=issues))
+        pit.require(not issues, f"增量行情有 {len(issues)} 项未通过，见 {INPUT_ISSUES}")
     overrides.check_applied(reconciliation)
     for c in set(codes) & set(original):
         j, k = builder.code_index[c], original[c]
