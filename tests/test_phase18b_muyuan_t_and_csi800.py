@@ -1,0 +1,314 @@
+
+"""Offline Phase 18B checks for causal features, market mechanics and release evidence."""
+
+from contextlib import contextmanager
+from dataclasses import replace
+from datetime import date, timedelta
+from decimal import Decimal
+import gzip
+from hashlib import sha256
+from io import BytesIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import patch
+
+import numpy as np
+
+from research.pit import pit_csi800_dataset as ds
+from research.v2 import phase18b_muyuan_t as muyuan
+from research.v2.phase18b_csi800_factors import FACTORS, Features18B, composition, quarter_scores
+from research.v2.phase18b_csi800_study import market_for, paired, replay
+from scripts.fetch_phase18b_csi800 import BudgetReached, Provider, ProviderFailure
+from scripts.run_phase5a_multi_shadow import forbid_http
+
+ROOT = Path(__file__).resolve().parents[1]
+RELEASE = ROOT / "reports/phase18b_csi800_and_muyuan_t/phase18b_manifest.json"
+PHASE18A = ROOT / "reports/phase18a_automation_and_vwap/phase18a_manifest.json"
+
+
+class Offline(TestCase):
+    def setUp(self):
+        super().setUp()
+        self.guard = self.enterContext(forbid_http())
+        self.addCleanup(lambda: self.assertEqual(self.guard["attempts"], 0))
+
+
+def bar(day="2023-08-28", opening="10.00", high="11.00", low="9.00", close="10.00",
+        ref="10", dividend="0", split="1", factor="1", tradable=True):
+    return muyuan.Bar(day, *map(Decimal, (opening, high, low, close, ref, dividend, split, factor)), tradable)
+
+
+class MuyuanTests(Offline):
+    def test_orders_ignore_today_and_tomorrow_ohlc(self):
+        source = [bar((date(2023, 1, 1) + timedelta(days=i)).isoformat()) for i in range(80)]
+        altered = source.copy()
+        altered[67] = replace(altered[67], high=Decimal(100))
+        altered[68] = replace(altered[68], low=Decimal(1), close=Decimal(75))
+        for strategy in muyuan.STRATEGIES:
+            original = muyuan.orders(source, 67, strategy)
+            self.assertTrue(original[0] and original[1])
+            self.assertEqual(original, muyuan.orders(altered, 67, strategy))
+
+    def test_economic_floor_and_day_lock(self):
+        today = bar()
+        book = muyuan.Book(today, muyuan.STANDARD, 1, 0.)
+        for _ in range(3):
+            self.assertIsNotNone(book.fill(today, "sell", 1080, False, today.limits()))
+        self.assertEqual(book.position.shares, book.floor)
+        self.assertIsNone(book.fill(today, "sell", 1080, False, today.limits()))
+        for _ in range(3):
+            self.assertIsNotNone(book.fill(today, "buy", 920, False, today.limits()))
+        self.assertEqual(book.position.locked, 3_000)
+        with self.assertRaises(AssertionError):
+            book.position.sell(today.ordinal, 7_001)
+        self.assertEqual(book.position.shares, 10_000)
+        self.assertIsNotNone(book.fill(today, "sell", 1080, False, today.limits()))
+        self.assertEqual(book.position.locked, 3_000)
+        book.start(replace(today, day="2023-08-29"))
+        self.assertEqual(book.position.locked, 0)
+        self.assertGreaterEqual(book.position.shares, book.floor)
+
+    def test_dual_hit_with_no_gap_or_open_gap_and_exchange_blocks(self):
+        today = bar()
+        trigger = (950,), (1050,)
+        book = muyuan.Book(today, muyuan.STANDARD, 1, 0.)
+        _, fills, dual = muyuan.session(book, today, trigger, "conservative")
+        self.assertTrue(dual)
+        self.assertEqual(fills, [])
+        _, opt, dual = muyuan.session(book, today, trigger, "optimistic")
+        self.assertTrue(dual)
+        self.assertEqual([r["side"] for r in opt], ["sell", "buy"])
+        gapped = replace(today, opening=Decimal("10.60"))
+        _, fills, dual = muyuan.session(book, gapped, trigger, "conservative")
+        self.assertTrue(dual)
+        self.assertEqual([(f["side"], f["price_ticks"]) for f in fills], [("sell", 1059)])
+        self.assertEqual(muyuan.hits(replace(today, tradable=False), trigger), ((), ()))
+        self.assertEqual(muyuan.hits(bar(opening="11", high="11", low="11", close="11"), trigger), ((), ()))
+
+    def test_effective_stamp_and_fifo_distribution_split_to_cent(self):
+        first = bar("2023-08-01")
+        book = muyuan.Book(first, muyuan.STANDARD, 1, 0.)
+        before = bar("2023-08-25", dividend=".333333", split="1.4")
+        dividend = book.start(before)
+        self.assertEqual(dividend, 333_333)
+        self.assertEqual((book.floor, book.target, book.position.shares), (9800, 14000, 14000))
+        fill = book.fill(before, "sell", 1001, False, before.limits())
+        self.assertEqual((fill["shares"], fill["price_ticks"], fill["commission_cents"],
+                          fill["stamp_cents"], fill["dividend_tax_cents"]), (1400, 1000, 500, 1400, 6667))
+        after = bar("2023-08-28")
+        fill = book.fill(after, "sell", 1001, False, after.limits())
+        self.assertEqual(fill["stamp_cents"], 700)
+        self.assertEqual(fill["dividend_tax_cents"], 6667)
+        self.assertEqual(book.position.shares, 11_200)
+
+
+class FactorTests(Offline):
+    def test_future_financials_and_moneyflow_do_not_change_any_signal(self):
+        n, k = 75, 3
+        days = tuple((date(2023, 1, 1) + timedelta(days=i)).strftime("%Y%m%d") for i in range(n))
+        codes = ("000001.SZ", "000002.SZ", "600000.SH")
+        i = 66
+        prices = 20 + np.arange(n)[:, None] * .02 + .1 * np.sin(np.arange(n)[:, None] / 3) * np.arange(1, k + 1)
+        opened = np.ones((n, k), dtype=bool)
+        panel = dict(dates=np.array(days), close=prices, pre_close=np.roll(prices, 1, axis=0), adj_factor=np.ones((n, k)),
+                     pe_ttm=prices, dv_ttm=np.full((n, k), 5.), turnover_rate_f=prices / 10, amount=prices * 1000)
+        tape = SimpleNamespace(panel=panel, codes=codes, opened=opened,
+                               index_close=300 + np.arange(n) / 2 + np.cos(np.arange(n) / 4))
+        periods = ds.PERIODS[22:34]
+        financial = dict(ts_code=np.repeat(codes, len(periods)), end_date=np.tile(periods, k),
+                         visible_after=np.tile((*([days[20]] * (len(periods) - 2)), days[i], days[i+1]), k),
+                         q_roe=np.arange(k * len(periods), dtype=float),
+                         q_dtprofit=np.arange(k * len(periods), dtype=float) ** 3,
+                         q_eps=np.arange(k * len(periods), dtype=float))
+        flow = {field: np.full((n, k), j + 1.) for j, field in enumerate(ds.FLOW[2:])}
+        original = Features18B(tape, financial, flow, (i, i + 1))
+        future = financial["visible_after"] >= days[i]
+        for name in ("q_roe", "q_dtprofit", "q_eps"):
+            financial[name][future] = 20_000
+        flow["buy_elg_amount"][i + 1] = 10_000
+        changed = Features18B(tape, financial, flow, (i, i + 1))
+        ids = np.arange(k)
+        for key in FACTORS:
+            np.testing.assert_array_equal(original.at(i, ids)[key], changed.at(i, ids)[key])
+        self.assertFalse(np.array_equal(original.at(i + 1, ids)["ROE_PIT_TTM"],
+                                        changed.at(i + 1, ids)["ROE_PIT_TTM"]))
+        self.assertFalse(np.array_equal(original.at(i + 1, ids)["MF_BIG_NET_20D"],
+                                        changed.at(i + 1, ids)["MF_BIG_NET_20D"]))
+
+    def test_insufficient_consecutive_sue_returns_nan_and_uses_eps_fallback(self):
+        series = {q: (float(q), float(q ** 3), float(q ** 3)) for q in range(9)}
+        roe, sue = quarter_scores(series)
+        self.assertEqual(roe, 26.)
+        self.assertTrue(np.isfinite(sue))
+        self.assertTrue(np.isnan(quarter_scores({q: row for q, row in series.items() if q != 2})[1]))
+        series[8] = (8., np.nan, 512.)
+        self.assertAlmostEqual(quarter_scores(series)[1], sue)
+
+    def test_original_financial_row_and_conservative_disclosure(self):
+        base = {field: "1" for field in ds.FINANCE}
+        base.update(ts_code="000001.SZ", end_date="20251231", ann_date="20260301", update_flag="0")
+        revised = dict(base, ann_date="20260401", update_flag="1", q_roe="99")
+        rows = list(ds.quarter_rows((revised, base), {base["ts_code"]},
+                                   {(base["ts_code"], base["end_date"]): "20260305"}))
+        self.assertEqual(rows[0][0]["q_roe"], "1")
+        self.assertEqual(rows[0][0]["visible_after"], "20260305")
+        self.assertEqual(rows[-1][1]["revision_rows"], 1)
+        self.assertIsNone(list(ds.quarter_rows((revised,), {base["ts_code"]}, {}))[0][0])
+
+    def test_moneyflow_veto_changes_only_new_candidates(self):
+        ids = np.arange(20)
+        raw = {f: np.arange(len(ids), dtype=float) for f in FACTORS}
+        c = composition(ids, raw)
+        self.assertEqual(c["QF_MF_VETO_15"][0], c["QF_BASE"][0])
+        self.assertEqual(c["QF_MF_VETO_15"][1], {0, 1, 2})
+        self.assertEqual(c["QF_MF_COMPOSITE"][0][0], 19)
+
+    def test_l3_replay_uses_prior_signal_and_limits_pending_buys(self):
+        n, k = 8, 2
+        days = [(date(2023, 8, 24) + timedelta(days=i)).isoformat() for i in range(n)]
+        opening = np.full((n, k), 1000, dtype=int)
+        allowed = np.ones((n, k), dtype=bool)
+        buyable = allowed.copy()
+        buyable[2, 0] = False
+        stock = SimpleNamespace(days=days, ordinals=[date.fromisoformat(d).toordinal() for d in days],
+                                openmark=opening, marks=opening, buyable=buyable, sellable=allowed,
+                                upper=opening + 100, lower=opening - 100, events={}, terminal={},
+                                transfer_records={}, transfer_credit={})
+        caps = np.full((n, k), 110_000, dtype=int)
+        market = market_for(stock, allowed, caps, set())
+        base = "QF_BASE"
+        schedule = {1: {base: ((0,), set())}, 5: {base: ((1,), set())}}
+        book = replay(market, (days[1], days[-1]), 450_000, 1, schedule, base)
+        self.assertEqual(book["entries"], [(3, 0)])
+        self.assertEqual(book["daily_gross"][1], 0)
+        self.assertEqual(book["daily_gross"][2], 100_100)
+        self.assertGreater(book["costs"]["liquidity_cap_hits"], 0)
+        self.assertGreater(book["costs"]["commission_cents"], 0)
+        self.assertGreaterEqual(book["cash"].min(), 0)
+
+    def test_paired_test_dispatches_200_draws(self):
+        n = 80
+        days = [(date(2023, 1, 1) + timedelta(days=i)).isoformat() for i in range(n)]
+        ret = .0015 + .012 * np.sin(np.arange(n))
+        a = dict(first=0, end=n, initial=10_000, nav=10_000 * np.cumprod(1 + ret))
+        b = dict(a, nav=10_000 * np.cumprod(1 + ret - .0005))
+        stats, draws = paired(a, b, days, "cagr_pp")
+        self.assertGreater(stats["delta"], 0.)
+        self.assertEqual(stats["draws"], stats["valid_draws"])
+        self.assertEqual(len(draws), 200)
+
+
+class CollectorTests(Offline):
+    def setUp(self):
+        super().setUp()
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.endpoint = "https://example.invalid/tushare"
+        self.token = "phase18b-synthetic-value"
+        self.enterContext(patch.dict("os.environ", TUSHARE_HTTP_URL=self.endpoint, TUSHARE_TOKEN=self.token))
+        self.archive = ds.Archive(self.root)
+        self.clock = 0.
+        self.dispatch = []
+
+    def pause(self, duration):
+        self.clock += duration
+
+    @contextmanager
+    def transport(self, request, **kwargs):
+        payload = json.loads(request.data)
+        self.assertEqual(payload["token"], self.token)
+        lo, hi = map(payload["params"].__getitem__, ("start_date", "end_date"))
+        self.dispatch.append(self.clock)
+        fields = payload["fields"].split(",")
+        items = [["000001.SZ", lo], ["000001.SZ", hi]] if lo != hi else [["000001.SZ", lo]]
+        yield BytesIO(json.dumps(dict(code=0, data=dict(fields=fields, items=items))).encode())
+
+    def provider(self, budget, transport=None):
+        return Provider(self.archive, self.root, budget, 1.15, transport=transport or self.transport,
+                        clock=lambda: self.clock, pause=self.pause)
+
+    def test_dated_split_throttle_budget_and_receipt_resume(self):
+        fields = ("ts_code", "trade_date")
+        args = dict(start_date="20230101", end_date="20230102", ts_code="000001.SZ")
+        with patch.dict(ds.CAPS, moneyflow=2):
+            first = self.provider(2)
+            with self.assertRaises(BudgetReached):
+                ds.dated(first.get, "moneyflow", args, fields)
+            self.assertEqual(first.requests, 2)
+            second = self.provider(1)
+            rows = ds.dated(second.get, "moneyflow", args, fields)
+            self.assertEqual([r["trade_date"] for r in rows], ["20230101", "20230102"])
+            self.assertEqual(second.requests, 1)
+            cached = self.provider(0)
+            self.assertEqual(ds.dated(cached.get, "moneyflow", args, fields), rows)
+            self.assertEqual(cached.requests, 0)
+        self.assertGreaterEqual(self.dispatch[1] - self.dispatch[0], 1.15)
+        self.assertEqual(len(list(self.archive.root.rglob("*.receipt.json"))), 3)
+        for path in self.archive.root.rglob("*.*"):
+            payload = gzip.decompress(path.read_bytes()) if path.suffix == ".gz" else path.read_bytes()
+            self.assertNotIn(self.token.encode(), payload)
+            self.assertNotIn(self.endpoint.encode(), payload)
+
+    def test_financial_full_page_fetches_the_next_offset(self):
+        period = "20251231"
+        first = [dict.fromkeys(ds.FINANCE, "") | {"end_date": period, "ts_code": f"{symbol:06d}.SZ"}
+                 for symbol in range(3)]
+        calls = []
+
+        def fixture(api, params, fields):
+            calls.append(params.get("offset", 0))
+            return (first[2:] if params.get("offset") == 2 else first[:2]), False
+
+        self.assertEqual(ds.CAPS["fina_indicator_vip"], 12000)
+        with patch.dict(ds.CAPS, fina_indicator_vip=2):
+            self.assertEqual(ds.finance_period(fixture, period), first)
+        self.assertEqual(calls, [0, 2])
+
+    def test_unpublished_terminal_month_is_audited_without_pool_backfill(self):
+        dates = ["20261030", "20261102", "20261120"]
+        prior = [dict(index_code=ds.CSI500, trade_date="20261030", con_code=f"{symbol:06d}.SZ", weight=".2")
+                 for symbol in range(500)]
+        prior[-1]["con_code"] = "688001.SH"
+
+        def fixture(api, params, fields):
+            return (prior if params["start_date"] == "20261001" else []), False
+
+        with self.assertRaises(ds.pit.Invalid):
+            ds.membership_rows(fixture, dates)
+        rows, audit = ds.membership_rows(fixture, dates, allow_unpublished_terminal=True)
+        self.assertEqual(len(rows), 499)
+        self.assertEqual(audit["202610"]["excluded_star"], 1)
+        self.assertEqual(audit["202611"]["status"], "unpublished")
+        self.assertEqual({r["effective_from_date"] for r in rows}, {"20261102"})
+
+    def test_echoed_credentials_and_disallowed_api_fail_before_persistence(self):
+        @contextmanager
+        def echo(request, **kwargs):
+            yield BytesIO(json.dumps(dict(code=0, data=dict(fields=["ts_code"], items=[[self.token]]))).encode())
+        provider = self.provider(2, echo)
+        with self.assertRaises(ProviderFailure) as result:
+            provider.get("moneyflow", {}, ("ts_code",))
+        self.assertNotIn(self.token, str(result.exception))
+        self.assertNotIn(self.endpoint, str(result.exception))
+        self.assertFalse(self.archive.root.exists())
+        with self.assertRaises(ds.pit.Invalid):
+            provider.get("stk_mins", {}, ("ts_code",))
+        self.assertEqual(provider.requests, 1)
+        self.assertEqual(self.guard["attempts"], 0)
+
+
+class ReleaseTests(Offline):
+    def test_inherited_protection_before_and_after(self):
+        report = json.loads(RELEASE.read_bytes())
+        inherited = json.loads(PHASE18A.read_bytes())
+        self.assertEqual(len(inherited["after"]), 420)
+        self.assertEqual(report["before"], report["after"])
+        self.assertEqual(report["protected_paths"], len(report["before"]))
+        self.assertGreaterEqual(report["protected_paths"], 420)
+        for path, digest in inherited["after"].items():
+            self.assertEqual(report["before"][path], digest, path)
+        for path, digest in report["after"].items():
+            with self.subTest(path=path):
+                self.assertEqual(sha256((ROOT / path).read_bytes()).hexdigest(), digest)
