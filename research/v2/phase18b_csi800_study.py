@@ -36,6 +36,22 @@ def archived_arrays(path):
         return dict(opened.items())
 
 
+def apply_published_references(stock):
+    """Mark suspended positions at the official reference while the ledger tracks holder shares separately."""
+    for i, events in stock.events.items():
+        for c, records in events.items():
+            for event in records:
+                if "published_reference" not in event:
+                    continue
+                end = stock.session(event["resume_date"])
+                ticks = round(event["published_reference"] * 100)
+                require(i < end < stock.n and ticks > 0 and stock.opened[end, c]
+                        and not stock.opened[i:end, c].any(), "重整估值窗口与停复牌不符")
+                stock.refmark[i:end + 1, c] = ticks
+                stock.marks[i:end, c] = ticks
+                stock.openmark[i:end, c] = ticks
+
+
 def load_stock(root, dest, manifest):
     panel = archived_arrays(dest / ds.PANEL)
     panel["corporate_actions"] = json.loads((dest / ACTIONS_FILE).read_bytes())
@@ -51,6 +67,7 @@ def load_stock(root, dest, manifest):
     require(all(not c.startswith(("688", "689")) for c in panel["codes"]), "交易池含科创板")
     index = read_rows(root / "data/index.csv")
     stock = StockTape(panel, index)
+    apply_published_references(stock)
     stock.index_open = np.asarray([float(row["open"]) for row in index])
     weeks = {stock.days[i] for i in stock.week_idx}
     dates = {"monthly": trading_month_ends(stock.days), "weekly": weeks,

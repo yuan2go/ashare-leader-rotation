@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
+from research.pit import phase18b_reorganizations as reorg
 from research.pit import pit_dataset as pit
 
 CSI500 = "000905.SH"
@@ -409,7 +410,7 @@ def save_npz(path, arrays):
         temp.unlink(missing_ok=True)
 
 
-def one_stock(get, item, days, audit, overrides):
+def one_stock(get, item, days, audit, overrides, *, evidence=None, source_hashes=None):
     frames = {}
     for api, fields in pit.APIS.items():
         args = pit.stock_request(api, item, days)
@@ -420,7 +421,23 @@ def one_stock(get, item, days, audit, overrides):
         fields = pit.APIS[api]
         request = pit.stock_request(api, item, days)
         overrides.store.save(pit.stock_key(api, item["ts_code"]), fields, request, frames[api], "phase18b_receipts")
-    return pit.aligned_stock(item, frames, days, reconciliation=audit, overrides=overrides)
+    if evidence is None:
+        return pit.aligned_stock(item, frames, days, reconciliation=audit, overrides=overrides)
+    event, used = reorg.normalize(frames, evidence, days, overrides.store.root / "raw")
+    observations, summary = pit.aligned_stock(item, frames, days, reconciliation=audit, overrides=overrides)
+    ex_date, resume = evidence["event_date"], evidence["resume_date"]
+    pit.require(not any(o["ex_events"] for day, o in observations.items() if ex_date <= day <= resume),
+                "已核验重整期间还存在其他权益事件")
+    if event["bonus_per_share"]:
+        observations[ex_date]["ex_events"].append(event)
+        summary["published_reference"] = dict(ex_date=ex_date, resume_date=resume, price=float(event["reference_price"]))
+        summary["ex_events"] += 1
+    audit.append(pit.audit_row(item["ts_code"], reorg.ACTION, ex_date, official_evidence=evidence,
+                              holder_bonus_per_share=event["bonus_per_share"],
+                              published_reference=event["reference_price"], resume_date=resume))
+    if source_hashes is not None:
+        source_hashes.update(used)
+    return observations, summary
 
 
 def compile_dataset(repo, output, signed_dir):
@@ -458,13 +475,19 @@ def compile_dataset(repo, output, signed_dir):
     reconciliation = []
     stock_checks = {}
     issues = []
+    reorganizations, reorg_manifest_sha = reorg.load_evidence(repo)
+    reorg_sources = {}
     override_store = pit.Store(output)
     overrides = pit.VerifiedOverrides(override_store, codes=incremental)
     for c in sorted(incremental):
         try:
             catalog[c] = market_catalog[c] if c in market_catalog else instruments(get, c)
-            observations, audit = one_stock(get, catalog[c], days, reconciliation, overrides)
+            observations, audit = one_stock(get, catalog[c], days, reconciliation, overrides,
+                                            evidence=reorganizations.get(c), source_hashes=reorg_sources)
             builder.add_stock(c, observations, audit)
+            if reference := audit.get("published_reference"):
+                event, = (e for e in builder.actions[c]["events"] if e["ex_date"] == reference["ex_date"])
+                event.update(published_reference=reference["price"], resume_date=reference["resume_date"])
             stock_checks[c] = {k: audit[k] for k in ("open_days", "interface_rows")}
         except pit.Invalid as exc:
             issues.append(dict(ts_code=c, kind="missing_receipt" if isinstance(exc, Missing) else "invalid_input",
@@ -545,6 +568,7 @@ def compile_dataset(repo, output, signed_dir):
                         aligned_fraction=(financial_audit["aligned_actual"] /
                                           max(1, financial_audit["aligned_actual"] + financial_audit["ann_date_only"])))
     coverage = dict(memberships=membership_audit, financials=observed_fin,
+                    verified_reorganizations=sorted({r["ts_code"] for r in reconciliation if r["rule"] == reorg.ACTION}),
                     moneyflow=dict(member_open_rows=int(active.sum()), complete_member_open_rows=covered,
                                    missing_fraction=1 - covered / int(active.sum())),
                     stock_issues=0, etf_issues=None, production_replay=False)
@@ -557,7 +581,8 @@ def compile_dataset(repo, output, signed_dir):
                                         calendar_sha256=signed["manifest"]["calendar_sha256"],
                                         csi300_manifest_sha256=pit.digest((signed_dir / "pit_manifest.json").read_bytes()),
                                         phase13_dates_sha256=pit.digest((repo / EARNINGS).read_bytes()),
-                                        receipt_sha256=archive.used, reused_sources_sha256=catalog_sources | disclosure_sources,
+                                        receipt_sha256=archive.used, reused_sources_sha256=catalog_sources | disclosure_sources | reorg_sources,
+                                        verified_reorganization_spec_sha256=reorg_manifest_sha,
                                         compiled_sha256={f: pit.digest((dest / f).read_bytes()) for f in sorted(FILES)}))
     return coverage
 
@@ -584,6 +609,6 @@ def verify(dest, *, verify_receipts=False):
         for rel, checksum in manifest.get("reused_sources_sha256", {}).items():
             path = Path(rel)
             pit.require(path.as_posix() == rel and len(path.parts) == 2 and
-                        path.parts[0] in ("catalog", "phase13_disclosure_date"), "签发复用路径无效")
+                        path.parts[0] in ("catalog", "phase13_disclosure_date", "official_notices"), "签发复用路径无效")
             pit.require(pit.digest((raw / path).read_bytes()) == checksum, "签发复用底稿摘要不符")
     return manifest

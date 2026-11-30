@@ -21,7 +21,7 @@ import numpy as np
 from research.pit import pit_csi800_dataset as ds
 from research.v2 import phase18b_muyuan_t as muyuan
 from research.v2.phase18b_csi800_factors import FACTORS, Features18B, composition, quarter_scores
-from research.v2.phase18b_csi800_study import market_for, paired, replay
+from research.v2.phase18b_csi800_study import apply_published_references, market_for, paired, replay
 from scripts.fetch_phase18b_csi800 import (
     BudgetReached, Provider, ProviderFailure, RateLimited, collect_official_notices, official_document,
 )
@@ -191,6 +191,18 @@ class FactorTests(Offline):
         self.assertGreater(book["costs"]["liquidity_cap_hits"], 0)
         self.assertGreater(book["costs"]["commission_cents"], 0)
         self.assertGreaterEqual(book["cash"].min(), 0)
+
+    def test_reorganization_reference_marks_preserve_the_resume_trade_quote(self):
+        mock = SimpleNamespace(n=5, session=lambda day: 3,
+                               events={1: {0: [{"published_reference": 9.07, "resume_date": "20241213"}]}},
+                               opened=np.array([[True], [False], [False], [True], [True]]),
+                               marks=np.array([[1010], [676], [676], [924], [925]]),
+                               refmark=np.array([[1010], [676], [676], [676], [924]]),
+                               openmark=np.array([[1010], [676], [676], [899], [920]]))
+        apply_published_references(mock)
+        np.testing.assert_array_equal(mock.marks[:, 0], [1010, 907, 907, 924, 925])
+        np.testing.assert_array_equal(mock.openmark[:, 0], [1010, 907, 907, 899, 920])
+        np.testing.assert_array_equal(mock.refmark[:, 0], [1010, 907, 907, 907, 924])
 
     def test_paired_test_dispatches_200_draws(self):
         n = 80
