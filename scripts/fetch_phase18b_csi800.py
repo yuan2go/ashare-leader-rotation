@@ -3,16 +3,19 @@
 
 import argparse
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from email.utils import parsedate_to_datetime
 from http.client import HTTPException
+import gzip
 import json
 import math
 from pathlib import Path
+import re
 import sys
 from threading import Lock
 import time
 from urllib.error import HTTPError
+from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -86,36 +89,13 @@ class Provider:
                 return cached
         except ds.Missing:
             pass
-        with self.dispatch_lock:
-            if self.retry_after is not None:
-                raise RateLimited(self.retry_after)
-            if self.requests >= self.budget:
-                raise BudgetReached
-            if not self.client.configured:
-                raise ProviderFailure("本地采集配置不完整")
-            secrets = (self.client._token, self.client._url)
-            wire = json.dumps(dict(api_name=api, params=params, fields=",".join(fields), token=secrets[0])).encode()
-            req = Request(secrets[1], data=wire,
-                          headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST")
-            now = self.clock()
-            while now - self.last < self.interval:
-                self.pause(self.interval - (now - self.last))
-                now = self.clock()
-            if self.requests:
-                delta = now - self.last
-                self.minimum = delta if self.minimum is None else min(self.minimum, delta)
-            self.last = now
-            self.requests += 1
-        try:
-            with self.transport(req, timeout=30) as response:
-                headers = getattr(response, "headers", None)
-                raw = response.read()
-        except HTTPError as exc:
-            if exc.code == 429:
-                raise self.limited(exc.headers) from None
-            raise ProviderFailure(f"HTTP {exc.code}") from None
-        except (OSError, HTTPException):
-            raise ProviderFailure("传输失败") from None
+        if not self.client.configured:
+            raise ProviderFailure("本地采集配置不完整")
+        secrets = (self.client._token, self.client._url)
+        wire = json.dumps(dict(api_name=api, params=params, fields=",".join(fields), token=secrets[0])).encode()
+        req = Request(secrets[1], data=wire,
+                      headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST")
+        raw, headers = self.send(req)
         try:
             decoded = raw.decode("utf-8")
             if ds.secret_in(decoded, secrets):
@@ -138,6 +118,116 @@ class Provider:
         except (ValueError, TypeError, KeyError, AttributeError):
             raise ProviderFailure("回包结构不符或含私密配置") from None
         return self.archive.read(api, params, fields)
+
+
+    def send(self, req):
+        with self.dispatch_lock:
+            if self.retry_after is not None:
+                raise RateLimited(self.retry_after)
+            if self.requests >= self.budget:
+                raise BudgetReached
+            now = self.clock()
+            while now - self.last < self.interval:
+                self.pause(self.interval - (now - self.last))
+                now = self.clock()
+            if self.requests:
+                delta = now - self.last
+                self.minimum = delta if self.minimum is None else min(self.minimum, delta)
+            self.last = now
+            self.requests += 1
+        try:
+            with self.transport(req, timeout=30) as response:
+                headers = getattr(response, "headers", None)
+                raw = response.read()
+        except HTTPError as exc:
+            if exc.code == 429:
+                raise self.limited(exc.headers) from None
+            raise ProviderFailure(f"HTTP {exc.code}") from None
+        except (OSError, HTTPException):
+            raise ProviderFailure("传输失败") from None
+        return raw, headers
+
+
+CNINFO = "https://www.cninfo.com.cn"
+CNINFO_STATIC = "https://static.cninfo.com.cn"
+
+
+def official_document(provider, directory, url, *, query=None, pdf=False):
+    pit.require((pdf and bool(re.fullmatch(re.escape(CNINFO_STATIC) + r"/finalpage/\d{4}-\d{2}-\d{2}/\d+\.pdf",
+                    url, re.IGNORECASE))) or (not pdf and url in
+                    (CNINFO + "/new/data/szse_stock.json", CNINFO + "/new/hisAnnouncement/query")),
+                "官方公告来源不在允许范围")
+    directory.mkdir(parents=True, exist_ok=True)
+    identity = pit.digest(json.dumps([url, query], sort_keys=True).encode())
+    receipt = directory / (identity + ".receipt.json")
+    payload = directory / (identity + (".pdf" if pdf else ".json.gz"))
+    if receipt.is_file():
+        info = json.loads(receipt.read_bytes())
+        packed = payload.read_bytes()
+        pit.require(info["url"] == url and info["query"] == query and pit.digest(packed) == info["sha256"],
+                    "官方公告凭证或摘要不符")
+        return (payload, info) if pdf else json.loads(gzip.decompress(packed))
+    headers = {"User-Agent": "Mozilla/5.0", "Referer": CNINFO + "/new/fulltextSearch",
+               "X-Requested-With": "XMLHttpRequest"}
+    form = urlencode(query).encode() if query else None
+    if query:
+        headers["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
+    raw, _ = provider.send(Request(url, data=form, headers=headers))
+    if pdf:
+        pit.require(raw.startswith(b"%PDF-"), "公告附件不是有效 PDF")
+    else:
+        try:
+            decoded = json.loads(raw)
+        except (ValueError, UnicodeError):
+            raise ProviderFailure("官方公告索引回包无法解析") from None
+        pit.require(isinstance(decoded, dict), "官方公告索引回包结构不符")
+    packed = raw if pdf else gzip.compress(raw, mtime=0)
+    info = dict(url=url, query=query, retrieved_utc=datetime.now(timezone.utc).isoformat(),
+                sha256=pit.digest(packed), file=payload.name)
+    pit.atomic(payload, packed)
+    pit.write_json(receipt, info)
+    return (payload, info) if pdf else decoded
+
+
+def collect_official_notices(provider, output, requests):
+    """Read approved CNINFO searches under the same writer lock and dispatch budget."""
+    directory = output / "raw" / "official_notices"
+    catalog = official_document(provider, directory, CNINFO + "/new/data/szse_stock.json")
+    ids = {row["code"]: row["orgId"] for row in catalog["stockList"]}
+    downloaded, metadata = {}, []
+    for task in requests:
+        code, start, end, term = (task[k] for k in ("code", "start", "end", "term"))
+        lo, hi = date.fromisoformat(start), date.fromisoformat(end)
+        pit.require(re.fullmatch(r"[036]\d{5}", code) and code in ids and
+                    re.fullmatch(r"[A-Za-z0-9_-]+", ids[code]) and 0 <= (hi - lo).days <= 60 and term,
+                    "官方公告证券或日期范围无效")
+        params = dict(stock=f"{code},{ids[code]}", searchkey=term, column="sse" if code.startswith("6") else "szse",
+                      tabName="fulltext", isHLtitle="true", seDate=f"{start}~{end}", pageSize=30)
+        seen, page = set(), 1
+        while True:
+            result = official_document(provider, directory, CNINFO + "/new/hisAnnouncement/query",
+                                       query=dict(params, pageNum=page))
+            hits = result.get("announcements") or []
+            total, pages = int(result["totalAnnouncement"]), int(result["totalpages"])
+            pit.require(0 <= pages <= 10 and (hits or not total), "官方公告索引分页不完整")
+            for row in hits:
+                path = row["adjunctUrl"]
+                valid = re.fullmatch(r"finalpage/\d{4}-\d{2}-\d{2}/\d+\.pdf", path, re.IGNORECASE)
+                pit.require(row["secCode"] == code and valid and start <= path.split("/")[1] <= end,
+                            "官方公告返回其他证券、日期或非 PDF 路径")
+                seen.add(path)
+                title = re.sub(r"<[^>]+>", "", row["announcementTitle"])
+                if path not in downloaded and any(value in title for value in task["titles"]):
+                    file, info = official_document(provider, directory, CNINFO_STATIC + "/" + path, pdf=True)
+                    downloaded[path] = dict(code=code, title=title, date=path.split("/")[1],
+                                            source=info["url"], file=file.name, sha256=info["sha256"])
+            if page >= pages:
+                pit.require(len(seen) == total, "官方公告索引总数不一致")
+                break
+            page += 1
+        metadata.append(dict(code=code, start=start, end=end, term=term, matches=len(seen)))
+    pit.write_json(directory / "review_index.json", dict(queries=metadata, notices=list(downloaded.values())))
+    return len(downloaded)
 
 
 def collect(args):
@@ -170,6 +260,16 @@ def collect(args):
             return None
 
     try:
+        queue = args.output / "raw" / "official_notice_requests.json"
+        if queue.is_file():
+            try:
+                tasks = json.loads(queue.read_bytes())
+                progress["official_notice_pdfs"] = collect_official_notices(provider, args.output, tasks)
+            except RateLimited:
+                raise
+            except (ProviderFailure, pit.Invalid, KeyError, OSError, ValueError) as exc:
+                errors.append(dict(api="official_notices", issue=str(exc) if isinstance(exc, ProviderFailure)
+                                   else "官方公告索引或附件未验收"))
         for month, expected, _, params in ds.month_requests(days):
             if expected is None:
                 # The last calendar month has no effective date inside the replay.

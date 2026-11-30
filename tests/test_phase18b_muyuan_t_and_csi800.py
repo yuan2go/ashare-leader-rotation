@@ -22,7 +22,9 @@ from research.pit import pit_csi800_dataset as ds
 from research.v2 import phase18b_muyuan_t as muyuan
 from research.v2.phase18b_csi800_factors import FACTORS, Features18B, composition, quarter_scores
 from research.v2.phase18b_csi800_study import market_for, paired, replay
-from scripts.fetch_phase18b_csi800 import BudgetReached, Provider, ProviderFailure, RateLimited
+from scripts.fetch_phase18b_csi800 import (
+    BudgetReached, Provider, ProviderFailure, RateLimited, collect_official_notices, official_document,
+)
 from scripts.run_phase5a_multi_shadow import forbid_http
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -282,6 +284,31 @@ class CollectorTests(Offline):
             self.assertEqual(error.exception.retry_after, 120)
         self.assertEqual(provider.requests, 1)
         self.assertFalse(self.archive.root.exists())
+
+    def test_official_notices_use_shared_budget_without_market_credentials(self):
+        @contextmanager
+        def official(request, **kwargs):
+            wire = request.data or b""
+            self.assertNotIn(self.token.encode(), wire)
+            if request.full_url.endswith("/szse_stock.json"):
+                reply = {"stockList": [{"code": "000155", "orgId": "sample"}]}
+            elif request.full_url.endswith("/query"):
+                reply = dict(totalAnnouncement=1, totalpages=1, announcements=[
+                    dict(secCode="000155", adjunctUrl="finalpage/2016-12-10/12.PDF", announcementTitle="转增公告")])
+            else:
+                yield BytesIO(b"%PDF-1.4 fixture")
+                return
+            yield BytesIO(json.dumps(reply).encode())
+
+        provider = self.provider(3, official)
+        queue = [dict(code="000155", start="2016-12-01", end="2016-12-31", term="转增", titles=["转增"])]
+        self.assertEqual(collect_official_notices(provider, self.root, queue), 1)
+        self.assertEqual(collect_official_notices(provider, self.root, queue), 1)
+        self.assertEqual(provider.requests, 3)
+        self.assertGreaterEqual(provider.minimum, 1.15)
+        with self.assertRaises(ds.pit.Invalid):
+            official_document(provider, self.root, "https://example.invalid/file")
+        self.assertEqual(provider.requests, 3)
 
     def test_financial_full_page_fetches_the_next_offset(self):
         period = "20251231"
