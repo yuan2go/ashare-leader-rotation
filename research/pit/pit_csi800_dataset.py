@@ -305,6 +305,77 @@ def phase13_dates(repo):
     return dates
 
 
+def signed_catalog(output, signed):
+    """Reuse the complete L/D/P catalog bound by the CSI300 signature."""
+    raw = output / "raw"
+    if not (raw / "catalog").is_dir():
+        return {}, {}
+    store = pit.Store(output)
+    by_status, hashes = {}, {}
+    for status in "LDP":
+        key = f"catalog/stock_basic_{status}"
+        by_status[status] = store.read(key, pit.CATALOG, dict(list_status=status))
+        pit.require(store.verified_sha256[key] == signed["raw_csv_sha256"][key], f"签发证券名录 {status} 摘要不符")
+        for path in store.paths(key):
+            hashes[path.relative_to(raw).as_posix()] = pit.digest(path.read_bytes())
+    return pit.catalog_index(by_status), hashes
+
+
+def signed_disclosures(repo, output, codes, references):
+    """Recover all-market publication dates from the original Phase 13 accepted receipts."""
+    raw = output / "raw"
+    folder = raw / "phase13_disclosure_date"
+    if not folder.is_dir():
+        return references, {}
+    from scripts.fetch_phase13_earnings_dates import LIMIT, clean, response_rows
+
+    audit = json.loads((repo / EARNINGS).with_name("pit_earnings_audit.json").read_bytes())
+    records, hashes, pages = [], {}, defaultdict(dict)
+    periods = set(audit["completed_periods"])
+    for name, checksum in audit["receipt_sha256"].items():
+        pit.require(Path(name).name == name, "Phase13 原始回执路径无效")
+        path = folder / name
+        data = path.read_bytes()
+        pit.require(pit.digest(data) == checksum, "Phase13 原始回执摘要不符")
+        meta = json.loads(data)
+        params = meta["params"]
+        period, offset = params["end_date"], params["offset"]
+        pit.require(meta["api"] == "disclosure_date" and meta["http_status"] == 200 and params["limit"] == LIMIT
+                    and period in periods and type(offset) is int and offset >= 0 and offset not in pages[period],
+                    "Phase13 原始分页参数不符")
+        filename = meta["response"]
+        pit.require(Path(filename).name == filename, "Phase13 原始回包路径无效")
+        body_path = folder / filename
+        body = body_path.read_bytes()
+        pit.require(pit.digest(body) == meta["compressed_sha256"], "Phase13 原始回包摘要不符")
+        payload = json.loads(gzip.decompress(body))
+        pit.require(payload["code"] == 0, "Phase13 原始回包未成功")
+        rows = response_rows(payload)
+        pit.require(all(r["end_date"].replace("-", "") == period for r in rows), "Phase13 原始回包跨报告期")
+        pages[period][offset] = len(rows)
+        records.extend(rows)
+        hashes[path.relative_to(raw).as_posix()] = checksum
+        hashes[body_path.relative_to(raw).as_posix()] = meta["compressed_sha256"]
+    pit.require(set(pages) == periods and len(records) == audit["raw_rows"], "Phase13 原始回包覆盖不符")
+    for page in pages.values():
+        expected = 0
+        ordered = sorted(page.items())
+        for offset, count in ordered:
+            pit.require(offset == expected, "Phase13 原始分页有缺口")
+            expected += count
+        pit.require(ordered[0][1] > 0 and ordered[-1][1] not in (LIMIT, 4000, 5000), "Phase13 原始末页未结束")
+    selected, _ = clean(records, codes)
+    expanded = {(c, p.replace("-", "")): row["actual_date"].replace("-", "") for (c, p), row in selected.items()}
+    pit.require(all(expanded[key] == references[key] for key in expanded.keys() & references.keys()),
+                "Phase13 签发公告日与原始回包不一致")
+    return expanded | references, hashes
+
+
+def statement_targets(finance, codes, references):
+    return sorted({row["ts_code"] for row, _ in quarter_rows(finance, codes, references)
+                   if row is not None and (row["ts_code"], row["end_date"]) not in references})
+
+
 def statement_rows(get, code, api, fields):
     return dated(get, api, dict(ts_code=code, start_date="20140101", end_date=FREEZE), fields)
 
@@ -380,7 +451,10 @@ def compile_dataset(repo, output, signed_dir):
                                                else "effective_through_freeze_terminal_unpublished",
                                                compiled_sha256={k: pit.digest(v) for k, v in csv_outputs.items()}))
     catalog = {r["ts_code"]: r for r in csv_rows(signed_dir / "pit_universe_catalog.csv")}
-    catalog.update((c, instruments(get, c)) for c in sorted(incremental))
+    market_catalog, catalog_sources = signed_catalog(output, signed["manifest"])
+    catalog.update((c, market_catalog[c] if c in market_catalog else instruments(get, c))
+                   for c in sorted(incremental))
+    membership_audit["reused_signed_catalog_stocks"] = len(incremental & market_catalog.keys())
     builder = pit.PanelCompiler(days, codes, ())
     reconciliation = []
     stock_checks = {}
@@ -412,9 +486,10 @@ def compile_dataset(repo, output, signed_dir):
                                             else pit.board(c, catalog[c]["market"]) == "主板" for c in codes])
     builder.arrays["industry"] = np.asarray([catalog[c].get("industry_clean") or catalog[c]["industry"] for c in codes])
     finance = [r for period in PERIODS for r in finance_period(get, period)]
-    references = phase13_dates(repo)
-    checks = sorted({r["ts_code"] for r in finance if r["ts_code"] in builder.code_index and
-                     (r["ts_code"], r["end_date"]) not in references and r["ann_date"] <= FREEZE})
+    base_references = phase13_dates(repo)
+    references, disclosure_sources = signed_disclosures(repo, output, builder.code_index, base_references)
+    checks = statement_targets(finance, builder.code_index, references)
+    extra_disclosure_pairs = len(references.keys() - base_references.keys())
     income, equity = {}, set()
     for c in checks:
         disclosure_dates(statement_rows(get, c, "income", INCOME), c, income)
@@ -452,6 +527,7 @@ def compile_dataset(repo, output, signed_dir):
 
     matched_equity = sum((r["ts_code"], r["end_date"]) in equity for r in records)
     observed_fin = dict(financial_audit, single_stock_checks=len(checks), net_asset_matches=matched_equity,
+                        extra_signed_disclosure_pairs=extra_disclosure_pairs,
                         net_asset_field="total_hldr_eqy_exc_min_int",
                         period_count=len(PERIODS), symbols=len(set(finance_arrays["ts_code"])),
                         first_version_revision_coverage=(financial_audit["flag_observed"] / financial_audit["input_rows"]
@@ -471,7 +547,7 @@ def compile_dataset(repo, output, signed_dir):
                                         calendar_sha256=signed["manifest"]["calendar_sha256"],
                                         csi300_manifest_sha256=pit.digest((signed_dir / "pit_manifest.json").read_bytes()),
                                         phase13_dates_sha256=pit.digest((repo / EARNINGS).read_bytes()),
-                                        receipt_sha256=archive.used,
+                                        receipt_sha256=archive.used, reused_sources_sha256=catalog_sources | disclosure_sources,
                                         compiled_sha256={f: pit.digest((dest / f).read_bytes()) for f in sorted(FILES)}))
     return coverage
 
@@ -495,4 +571,9 @@ def verify(dest, *, verify_receipts=False):
             packed = marker.with_name(marker.name.removesuffix(".receipt.json") + ".json.gz").read_bytes()
             pit.require(pit.digest(packed) == json.loads(record)["compressed_sha256"],
                         f"{path.parts[0]} 压缩回包摘要不符")
+        for rel, checksum in manifest.get("reused_sources_sha256", {}).items():
+            path = Path(rel)
+            pit.require(path.as_posix() == rel and len(path.parts) == 2 and
+                        path.parts[0] in ("catalog", "phase13_disclosure_date"), "签发复用路径无效")
+            pit.require(pit.digest((raw / path).read_bytes()) == checksum, "签发复用底稿摘要不符")
     return manifest

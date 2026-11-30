@@ -348,6 +348,30 @@ class CollectorTests(Offline):
             np.testing.assert_array_equal(compiled["is_csi500_pit"][-1], [False, True])
             np.testing.assert_array_equal(compiled["is_csi800_pit"][-1], [True, True])
 
+    def test_signed_disclosure_pages_extend_only_audited_dates(self):
+        from scripts.fetch_phase13_earnings_dates import FIELDS, LIMIT
+
+        folder = self.root / "raw" / "phase13_disclosure_date"
+        folder.mkdir(parents=True)
+        compiled = self.root / ds.EARNINGS
+        compiled.parent.mkdir(parents=True)
+        symbol, end, actual = "000002.SZ", "20260930", "20261028"
+        body = gzip.compress(json.dumps(dict(code=0, data=dict(fields=list(FIELDS),
+            items=[[symbol, actual, end, actual, actual, None]]))).encode(), mtime=0)
+        payload = folder / "page.json.gz"
+        payload.write_bytes(body)
+        marker = folder / "page.receipt.json"
+        ds.pit.write_json(marker, dict(api="disclosure_date", http_status=200,
+            params=dict(end_date=end, offset=0, limit=LIMIT), response=payload.name, compressed_sha256=sha256(body).hexdigest()))
+        ds.pit.write_json(compiled.with_name("pit_earnings_audit.json"), dict(completed_periods=[end], raw_rows=1,
+            receipt_sha256={marker.name: sha256(marker.read_bytes()).hexdigest()}))
+        observed, evidence = ds.signed_disclosures(self.root, self.root, {symbol}, {})
+        self.assertEqual(observed, {(symbol, end): actual})
+        self.assertEqual(len(evidence), 2)
+        payload.write_bytes(body + b"x")
+        with self.assertRaisesRegex(ds.pit.Invalid, "摘要不符"):
+            ds.signed_disclosures(self.root, self.root, {symbol}, {})
+
     def test_echoed_credentials_and_disallowed_api_fail_before_persistence(self):
         @contextmanager
         def echo(request, **kwargs):

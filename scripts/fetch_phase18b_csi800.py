@@ -160,14 +160,18 @@ def collect(args):
             catalog = {r["ts_code"]: r for r in ds.csv_rows(catalog_path) if r["stock_validation_status"] == "passed"}
             progress["historical_pool_stocks"] = len(codes)
             progress["historical_incremental_stocks"] = len(set(codes) - catalog.keys())
-            references = ds.phase13_dates(ROOT)
-            checks = {r["ts_code"] for r in financial if (r["ts_code"], r["end_date"]) not in references
-                      and r["ann_date"] <= ds.FREEZE}
+            market_catalog, _ = ds.signed_catalog(args.output, signed)
+            references, _ = ds.signed_disclosures(ROOT, args.output, set(codes), ds.phase13_dates(ROOT))
+            checks = set(ds.statement_targets(financial, set(codes), references))
+            progress["statement_stocks_required"] = len(checks)
+            progress["reused_signed_catalog_stocks"] = len((set(codes) - catalog.keys()) & market_catalog.keys())
             def collect_stock(code):
                 price_complete = flow_complete = statements_complete = False
                 record = catalog.get(code)
                 if record is None:
-                    record = attempt("stock_basic", code, lambda: ds.instruments(provider.get, code))
+                    record = market_catalog.get(code)
+                    if record is None:
+                        record = attempt("stock_basic", code, lambda: ds.instruments(provider.get, code))
                     if record is None:
                         return False, False, False
                     price_complete = True
