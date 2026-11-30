@@ -4,14 +4,16 @@
 
 冻结期成分验收覆盖至 2026-11-20，2026-10 月末截面在 11 月首个交易日生效。11 月归档空表单独记录。冻结月空表编译、凭证核验、限流停机及权益入账均有零 HTTP 回归用例。
 
-已结批累计 1,517 次请求。一轮受限后的中断批次没有完整请求计数。当前已结批确认增量行情任务 **79 / 822**，资金流 **157 / 1,462**，单股财报核对 **154 / 1,456**。51 个报告期仍完整。复用签发证券名录 822 只，附加核验 Phase 13 原始披露日期 35,942 条。
+本检查点已结批累计 2,617 次请求。一轮受限后的中断批次没有完整请求计数。已结批确认增量行情任务 **185 / 822**，资金流 **327 / 1,462**，单股财报核对 **28 / 386**。51 个报告期完整。复用签发证券名录 822 只，扩展 Phase 13 签发凭证中的实际披露日 35,942 条。补采 2014 年前三季正式披露后，有 3,471 个母池财报可用已核验公告日，单股核对任务由 1,456 只降至 386 只。补齐单股核对后再签发财报对齐率。
 
 并发采集的一批出现 417 次 429。已改为四秒间隔的单路续采，收到 429 即结束当批并等待。批次复用成功回包凭证。
 
-已落盘的 86 只增量股通过零 HTTP 逐股核验。本轮已归档 10 份官方公告 PDF，以其中 6 份核验两处重整权益。原始回包已保留。
+逐股零 HTTP 复核已有 189 只通过，631 只仍缺凭证，2 只有待核验的权益缺口。已归档 11 份官方公告 PDF。原始回包保留在独立工作树。
 
 - 000155.SZ 的转增股份归重整投资人，原股东股数不变，恢复上市参考价为 ¥10.27。[川化股份转增实施公告](https://static.cninfo.com.cn/finalpage/2016-12-10/1202868053.PDF) · [恢复上市公告](https://static.cninfo.com.cn/finalpage/2017-12-18/1204231959.PDF)
 - 000525.SZ 的普通股东获配比例与除权参考价分别核算，参考价 ¥9.07，转增股份于 2024-12-13 复牌当日上市。[除权专项意见](https://static.cninfo.com.cn/finalpage/2024-11-16/1221743101.PDF) · [转增登记进展](https://static.cninfo.com.cn/finalpage/2024-11-20/1221778041.PDF) · [复牌公告](https://static.cninfo.com.cn/finalpage/2024-12-13/1222007211.PDF)
+- 001914.SZ 自 2019-12-16 由 000043.SZ 换码。同一上市主体按旧证券代码补足 1,207 条历史涨跌停价，经逐股行情校验通过。[换码实施公告](https://static.cninfo.com.cn/finalpage/2019-12-16/1207164397.PDF)
+- 002192.SZ 涉及四条实施权益的除权日缺口，002219.SZ 涉及一条转增股份上市日缺口。已排入官方公告核验。
 
 全池编译、因子法庭、L3 和 OOS 等待剩余凭证，晋级门槛尚未评估。
 
@@ -41,7 +43,7 @@
 后续用 Python 3.11 在本工作树继续。采集从本地凭证恢复，并复查冻结月归档。
 
 ```powershell
-python -B -X utf8 scripts/fetch_phase18b_csi800.py --collect --max-requests 220 --rate-interval 1.15 --settings-root ../ashare-leader-rotation
+python -B -X utf8 scripts/fetch_phase18b_csi800.py --collect --max-requests 220 --workers 1 --rate-interval 4.0 --settings-root ../ashare-leader-rotation
 python -B -X utf8 scripts/fetch_phase18b_csi800.py --compile
 python -B -X utf8 scripts/fetch_phase18b_csi800.py --verify-only
 python -B -X utf8 scripts/run_phase18b_csi800_study.py
