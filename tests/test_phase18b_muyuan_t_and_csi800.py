@@ -271,6 +271,23 @@ class CollectorTests(Offline):
         self.assertEqual(frames["daily"][-1]["open"], "2.61")
         self.assertEqual(frames["dividend"], [])
 
+    def test_performance_compensation_cannot_be_omitted_during_membership(self):
+        sessions = ["20180424", "20180719", "20181017", "20181018"]
+        row = dict.fromkeys(ds.pit.APIS["dividend"], "") | dict(
+            ts_code="002192.SZ", div_proc="实施", record_date="20180424", imp_ann_date="20180719",
+            pay_date="20181017", cash_div_tax="0.20737")
+        identity = ds.pit.digest(ds.pit.csv_bytes(ds.pit.APIS["dividend"], [row]))
+        payment = dict(record_date="20180424", implementation_date="20180719", pay_date="20181017",
+                       cash_per_share="0.20737", vendor_row_sha256=[identity])
+        terms = dict(ts_code=row["ts_code"], documents=[], payments=[payment])
+        frames = {"dividend": [row]}
+        with patch.object(ds.reorg, "verified_documents", return_value={}):
+            with self.assertRaises(ds.pit.Invalid):
+                ds.reorg.isolate_pre_membership_compensation(frames, terms, sessions, "20181017", self.root)
+            self.assertEqual(frames["dividend"], [row])
+            ds.reorg.isolate_pre_membership_compensation(frames, terms, sessions, "20181018", self.root)
+        self.assertEqual(frames["dividend"], [])
+
     def test_dated_split_throttle_budget_and_receipt_resume(self):
         fields = ("ts_code", "trade_date")
         args = dict(start_date="20230101", end_date="20230102", ts_code="000001.SZ")

@@ -482,7 +482,8 @@ def supplement_alias_limits(get, item, days, spec, raw_dir, frames, audit):
     return hashes
 
 
-def one_stock(get, item, days, audit, overrides, *, evidence=None, alias=None, source_hashes=None):
+def one_stock(get, item, days, audit, overrides, *, evidence=None, alias=None,
+              pre_member_compensation=None, source_hashes=None):
     frames = {}
     for api, fields in pit.APIS.items():
         args = pit.stock_request(api, item, days)
@@ -497,6 +498,14 @@ def one_stock(get, item, days, audit, overrides, *, evidence=None, alias=None, s
         fields = pit.APIS[api]
         request = pit.stock_request(api, item, days)
         overrides.store.save(pit.stock_key(api, item["ts_code"]), fields, request, frames[api], "phase18b_receipts")
+    if pre_member_compensation is not None:
+        terms, first_member = pre_member_compensation
+        used = reorg.isolate_pre_membership_compensation(frames, terms, days, first_member, overrides.store.root / "raw")
+        if source_hashes is not None:
+            source_hashes.update(used)
+        for payment in terms["payments"]:
+            audit.append(pit.audit_row(item["ts_code"], reorg.COMPENSATION_ACTION, payment["record_date"],
+                                      payment["pay_date"], official_evidence=payment, first_effective=first_member))
     if evidence is None:
         return pit.aligned_stock(item, frames, days, reconciliation=audit, overrides=overrides)
     event, used = reorg.normalize(frames, evidence, days, overrides.store.root / "raw")
@@ -524,7 +533,12 @@ def compile_dataset(repo, output, signed_dir):
     signed = pit.load_pit_snapshot(signed_dir)
     pit.require(list(signed["dates"]) == days, "CSI300 签发日历不符")
     merged, membership_audit = combine_membership(csv_rows(signed_dir / "pit_membership_monthly.csv"), csi500)
-    codes = sorted({r["con_code"] for r in merged if r["effective_from_date"]})
+    first_membership = {}
+    for row in merged:
+        if effective := row["effective_from_date"]:
+            c = row["con_code"]
+            first_membership[c] = min(first_membership.get(c, effective), effective)
+    codes = sorted(first_membership)
     pit.require(codes and all(pit.SHSZ.fullmatch(c) for c in codes), "合并池代码无效")
     original = {str(c): i for i, c in enumerate(signed["codes"])}
     incremental = set(codes) - set(original)
@@ -552,6 +566,7 @@ def compile_dataset(repo, output, signed_dir):
     stock_checks = {}
     issues = []
     reorganizations, reorg_manifest_sha = reorg.load_evidence(repo)
+    compensation, compensation_manifest_sha = reorg.load_evidence(repo, reorg.COMPENSATION)
     aliases, alias_manifest_sha = load_aliases(repo)
     review_sources = {}
     override_store = pit.Store(output)
@@ -560,7 +575,9 @@ def compile_dataset(repo, output, signed_dir):
         try:
             catalog[c] = market_catalog[c] if c in market_catalog else instruments(get, c)
             observations, audit = one_stock(get, catalog[c], days, reconciliation, overrides,
-                                            evidence=reorganizations.get(c), alias=aliases.get(c), source_hashes=review_sources)
+                                            evidence=reorganizations.get(c), alias=aliases.get(c),
+                                            pre_member_compensation=(compensation[c], first_membership[c]) if c in compensation else None,
+                                            source_hashes=review_sources)
             builder.add_stock(c, observations, audit)
             if reference := audit.get("published_reference"):
                 event, = (e for e in builder.actions[c]["events"] if e["ex_date"] == reference["ex_date"])
@@ -659,6 +676,8 @@ def compile_dataset(repo, output, signed_dir):
                                           max(1, financial_audit["aligned_actual"] + financial_audit["ann_date_only"])))
     coverage = dict(memberships=membership_audit, financials=observed_fin,
                     verified_reorganizations=sorted({r["ts_code"] for r in reconciliation if r["rule"] == reorg.ACTION}),
+                    verified_pre_membership_compensation=sorted({r["ts_code"] for r in reconciliation
+                                                                if r["rule"] == reorg.COMPENSATION_ACTION}),
                     moneyflow=dict(member_open_rows=int(active.sum()), complete_member_open_rows=covered,
                                    missing_fraction=1 - covered / int(active.sum())),
                     stock_issues=0, etf_issues=None, production_replay=False)
@@ -673,6 +692,7 @@ def compile_dataset(repo, output, signed_dir):
                                         phase13_dates_sha256=pit.digest((repo / EARNINGS).read_bytes()),
                                         receipt_sha256=archive.used, reused_sources_sha256=catalog_sources | disclosure_sources | review_sources,
                                         verified_reorganization_spec_sha256=reorg_manifest_sha,
+                                        verified_pre_membership_compensation_spec_sha256=compensation_manifest_sha,
                                         verified_alias_spec_sha256=alias_manifest_sha,
                                         compiled_sha256={f: pit.digest((dest / f).read_bytes()) for f in sorted(FILES)}))
     return coverage

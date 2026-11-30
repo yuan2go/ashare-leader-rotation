@@ -8,17 +8,19 @@ from pathlib import Path
 from research.pit import pit_dataset as pit
 
 DATA = Path("data/verified/phase18b_reorganizations.json")
+COMPENSATION = Path("data/verified/phase18b_pre_membership_compensation.json")
 ACTION = "VERIFIED_PHASE18B_REORGANIZATION"
+COMPENSATION_ACTION = "VERIFIED_PHASE18B_PRE_MEMBERSHIP_COMPENSATION"
 
 
-def load_evidence(repo):
-    path = repo / DATA
+def load_evidence(repo, spec=DATA):
+    path = repo / spec
     if not path.is_file():
         return {}, None
     raw = path.read_bytes()
     records = json.loads(raw)
     result = {row["ts_code"]: row for row in records}
-    pit.require(len(result) == len(records), "Phase18B 重整证据代码重复")
+    pit.require(len(result) == len(records), "Phase18B 权益证据代码重复")
     return result, pit.digest(raw)
 
 
@@ -107,3 +109,35 @@ def normalize(frames, evidence, days, raw_dir):
     return dict(announce_date=announcement, cash_per_share=Decimal(0), bonus_per_share=bonus,
                 ref_cash_per_share=Decimal(0), pay_date=None, share_date=evidence["share_date"],
                 reference_price=reference, resume_date=resume), source_hashes
+
+
+def isolate_pre_membership_compensation(frames, evidence, days, first_member, raw_dir):
+    """Keep documented compensation outside the simulated holdings' eligibility period."""
+    documents = verified_documents(evidence["documents"], raw_dir)
+    expected = {}
+    sessions = set(days)
+    for payment in evidence["payments"]:
+        record, pay = (pit.stamp(payment[field]) for field in ("record_date", "pay_date"))
+        implementation = pit.stamp(payment["implementation_date"])
+        pit.require(record < implementation <= pay < first_member and {record, pay} <= sessions,
+                    "业绩补偿缺少日期实证或存在于可持有期内")
+        for identity in payment["vendor_row_sha256"]:
+            pit.require(identity not in expected, "补偿源行重复配置")
+            expected[identity] = payment
+    kept, seen = [], Counter()
+    for row in frames["dividend"]:
+        identity = pit.digest(pit.csv_bytes(pit.APIS["dividend"], [row]))
+        payment = expected.get(identity)
+        if payment is None:
+            kept.append(row)
+            continue
+        pit.require(row["ts_code"] == evidence["ts_code"] and row["div_proc"] == "实施"
+                    and not row["ex_date"] and row["record_date"] == payment["record_date"]
+                    and row["pay_date"] == payment["pay_date"] and row["imp_ann_date"] == payment["implementation_date"]
+                    and not any(pit.number(row[key] or "0", key) for key in ("stk_bo_rate", "stk_co_rate"))
+                    and pit.number(row["cash_div_tax"], "vendor_cash") == pit.number(payment["cash_per_share"], "cash"),
+                    "业绩补偿金额或日期与回包不符")
+        seen[identity] += 1
+    pit.require(expected and seen == Counter(expected.keys()), "业绩补偿底稿未精确匹配本次回包")
+    frames["dividend"] = kept
+    return documents
