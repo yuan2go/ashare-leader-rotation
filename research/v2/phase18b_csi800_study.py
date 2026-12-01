@@ -94,11 +94,11 @@ def signal_orders(tape, mask, features, dates):
     return ranked
 
 
-def replay(market, span, capital, slots, schedule, rule):
+def replay(market, span, capital, slots, schedule, rule, *, track_holdings=False):
     book = StockBook(market, span, capital, 3)
     account = book.account
     pending, chosen, plan = set(), (), {}
-    entries = []
+    entries, holdings = [], []
     for i in range(book.first, book.end):
         book.begin(i)
         j = i - 1
@@ -124,7 +124,12 @@ def replay(market, span, capital, slots, schedule, rule):
                     (book.equity(i, close=False), 0), (slots, 1), plan)
             entries.extend((i, c) for c in sorted(book.positions.keys() - previously))
         book.finish(i, pending)
-    return dict(book.result(), entries=entries)
+        if track_holdings:
+            holdings.append(tuple(sorted(book.positions)))
+    result = dict(book.result(), entries=entries)
+    if track_holdings:
+        result["holdings"] = holdings
+    return result
 
 
 def selection_key(stats):
@@ -164,10 +169,10 @@ def slice_book(book, days, span):
                 pnl={}, idle=None, entries=[(i, c) for i, c in book.get("entries", ()) if first <= i < end])
 
 
-def equal_weight(tape, mask, capital):
+def equal_weight(tape, mask, capital, *, track_holdings=False):
     first, end = bisect_left(tape.days, W1[0]), tape.n
     initial = value = capital * 100
-    nav, gross = [], []
+    nav, gross, holdings = [], [], []
     held = np.zeros(len(tape.codes))
     recorded = {}
     for i in range(first, end):
@@ -197,11 +202,16 @@ def equal_weight(tape, mask, capital):
         nav.append(round(value))
         held = marked_weights / total
         held[tape.terminal.get(i, [])] = 0.
+        if track_holdings:
+            holdings.append(np.flatnonzero(held > 0))
         for c, notice_id in tape.transfer_records.get(i, ()):
             if tape.marks[i, c] > 0:
                 recorded[c, notice_id] = value * held[c] / tape.marks[i, c]
-    return dict(first=first, end=end, initial=initial, nav=np.array(nav), cash=np.zeros(len(nav), dtype=int),
-                gross=sum(gross), daily_gross=np.array(gross), pnl={}, idle=None)
+    result = dict(first=first, end=end, initial=initial, nav=np.array(nav), cash=np.zeros(len(nav), dtype=int),
+                  gross=sum(gross), daily_gross=np.array(gross), pnl={}, idle=None)
+    if track_holdings:
+        result["holdings"] = holdings
+    return result
 
 
 def blend(books, weights, capital, days):

@@ -82,27 +82,34 @@ def moneyflow_values(flow):
     return ratio(big, total), ratio(big - bsm + ssm, total)
 
 
-class Features18B:
-    def __init__(self, stock, financial, flow, sessions):
+class MarketFeatures18B:
+    def __init__(self, stock, flow):
         self.prices = Features(stock)
         self.tape = stock
-        self.finance = FinancialTimeline(financial, stock.codes, stock.panel["dates"], sessions)
         self.big, self.smart = moneyflow_values(flow)
 
     def at(self, i, names):
-        tape = self.tape
-        p = tape.panel
-        roe, sue = self.finance.at(i, names)
-        turnover = p["turnover_rate_f"]
+        turnover = self.tape.panel["turnover_rate_f"]
         short = sample_mean(turnover[max(0, i - 19):i + 1, names], 15)
         blank = np.full(len(names), np.nan)
         long = sample_mean(turnover[i - 239:i + 1, names], 180) if i >= 239 else blank
         v = (ivol(self.prices.returns[i - 59:i + 1, names],
                   self.prices.index_returns[i - 59:i + 1, None], 45) if i >= 60 else blank)
+        return dict(zip(FACTORS[2:-1], (v, -short, -ratio(short, long),
+                                       sample_mean(self.big[max(0, i - 19):i + 1, names], 15),
+                                       sample_mean(self.smart[max(0, i - 19):i + 1, names], 15)), strict=True))
+
+
+class Features18B(MarketFeatures18B):
+    def __init__(self, stock, financial, flow, sessions):
+        super().__init__(stock, flow)
+        self.finance = FinancialTimeline(financial, stock.codes, stock.panel["dates"], sessions)
+
+    def at(self, i, names):
+        p = self.tape.panel
+        roe, sue = self.finance.at(i, names)
         _, _, value = value_scores_v2(p["pe_ttm"][i, names], p["dv_ttm"][i, names])
-        return dict(zip(FACTORS, (roe, sue, v, -short, -ratio(short, long),
-                                 sample_mean(self.big[max(0, i - 19):i + 1, names], 15),
-                                 sample_mean(self.smart[max(0, i - 19):i + 1, names], 15), value), strict=True))
+        return {"ROE_PIT_TTM": roe, "SUE_PIT": sue, **super().at(i, names), "ValueDiv_v2": value}
 
 
 def standardized(values):
@@ -120,6 +127,12 @@ def standardized(values):
     return result
 
 
+def flow_veto(ids, big):
+    has_flow = np.flatnonzero(np.isfinite(big))
+    tail = has_flow[np.argsort(big[has_flow], kind="stable")[:floor(.15 * len(has_flow))]]
+    return frozenset(map(int, ids[tail])) | frozenset(map(int, ids[~np.isfinite(big)]))
+
+
 def composition(ids, raw):
     scores = {key: standardized(raw[key]) for key in FACTORS}
     quality = sum(scores[k] for k in CORE) / len(CORE)
@@ -129,9 +142,7 @@ def composition(ids, raw):
         valid = np.flatnonzero(np.isfinite(scores))
         return tuple(map(int, ids[valid[np.argsort(-scores[valid], kind="stable")]]))
 
-    has_flow = np.flatnonzero(np.isfinite(raw[BIG]))
-    tail = has_flow[np.argsort(raw[BIG][has_flow], kind="stable")[:floor(.15 * len(has_flow))]]
-    veto = frozenset(map(int, ids[tail])) | frozenset(map(int, ids[~np.isfinite(raw[BIG])]))
+    veto = flow_veto(ids, raw[BIG])
     return dict(zip(CANDIDATES, ((order(quality), frozenset()), (order(quality), veto),
                                  (order(mixed), frozenset())), strict=True))
 

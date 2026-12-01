@@ -1,0 +1,340 @@
+{
+  "status": "evaluated",
+  "verdict": "ARCHIVE_ONLY",
+  "compiled_manifest_sha256": "b55225859a2c6059472fe30d1a310e651ab4b6f81eebb42602d18ea0c6f89d3f",
+  "market_http_requests": 0,
+  "production_replay": false,
+  "selection_basis": "post_hoc_from_phase18b3_factor_court",
+  "evaluation_completed": true,
+  "thresholds": {
+    "calmar_min": 0.7,
+    "alpha_p_upper_max": 0.05,
+    "correlation_max_exclusive": 0.75,
+    "blend_p_upper_max": 0.15
+  },
+  "judgments": [
+    {
+      "pool": "PIT500_ex688",
+      "capital": 450000,
+      "rule": "EP_LV_LT_VETO",
+      "slots": 5,
+      "roles": "primary|EP",
+      "calmar": 0.5661987375929891,
+      "correlation_e4m": 0.5413542381920574,
+      "alpha": {
+        "metric": "cagr_pp",
+        "delta": 8.829061230391222,
+        "p_upper": 0.11940298507462686,
+        "draws": 200,
+        "block_sessions": 20,
+        "valid_draws": 200
+      },
+      "blend": {
+        "metric": "calmar",
+        "delta": 0.5277724251764331,
+        "p_upper": 0.17412935323383086,
+        "draws": 200,
+        "block_sessions": 20,
+        "valid_draws": 200
+      },
+      "checks": {
+        "calmar": false,
+        "e4m_correlation": true,
+        "equal_weight_alpha": false,
+        "four_pillar_improvement": false
+      },
+      "verdict": "ARCHIVE_ONLY"
+    },
+    {
+      "pool": "PIT500_ex688",
+      "capital": 450000,
+      "rule": "VD_LV_LT",
+      "slots": 5,
+      "roles": "VD",
+      "calmar": 1.2903901747665123,
+      "correlation_e4m": 0.5413550323169388,
+      "alpha": {
+        "metric": "cagr_pp",
+        "delta": 17.324188204390744,
+        "p_upper": 0.04975124378109453,
+        "draws": 200,
+        "block_sessions": 20,
+        "valid_draws": 200
+      },
+      "blend": {
+        "metric": "calmar",
+        "delta": 0.8299556849971532,
+        "p_upper": 0.07960199004975124,
+        "draws": 200,
+        "block_sessions": 20,
+        "valid_draws": 200
+      },
+      "checks": {
+        "calmar": true,
+        "e4m_correlation": true,
+        "equal_weight_alpha": true,
+        "four_pillar_improvement": true
+      },
+      "verdict": "POST_HOC_SHADOW_CANDIDATE"
+    },
+    {
+      "pool": "PIT800_ex688",
+      "capital": 450000,
+      "rule": "EP_LV_LT_VETO",
+      "slots": 5,
+      "roles": "EP",
+      "calmar": 0.8318766289602693,
+      "correlation_e4m": 0.5376255916807849,
+      "alpha": {
+        "metric": "cagr_pp",
+        "delta": 14.461332088888959,
+        "p_upper": 0.07462686567164178,
+        "draws": 200,
+        "block_sessions": 20,
+        "valid_draws": 200
+      },
+      "blend": {
+        "metric": "calmar",
+        "delta": 0.7627438732331591,
+        "p_upper": 0.03482587064676617,
+        "draws": 200,
+        "block_sessions": 20,
+        "valid_draws": 200
+      },
+      "checks": {
+        "calmar": true,
+        "e4m_correlation": true,
+        "equal_weight_alpha": false,
+        "four_pillar_improvement": true
+      },
+      "verdict": "ARCHIVE_ONLY"
+    },
+    {
+      "pool": "PIT800_ex688",
+      "capital": 450000,
+      "rule": "VD_LV_LT_VETO",
+      "slots": 5,
+      "roles": "primary|VD",
+      "calmar": 1.4964671584715747,
+      "correlation_e4m": 0.5393119797092248,
+      "alpha": {
+        "metric": "cagr_pp",
+        "delta": 18.355764183865688,
+        "p_upper": 0.03482587064676617,
+        "draws": 200,
+        "block_sessions": 20,
+        "valid_draws": 200
+      },
+      "blend": {
+        "metric": "calmar",
+        "delta": 0.825605392928964,
+        "p_upper": 0.024875621890547265,
+        "draws": 200,
+        "block_sessions": 20,
+        "valid_draws": 200
+      },
+      "checks": {
+        "calmar": true,
+        "e4m_correlation": true,
+        "equal_weight_alpha": true,
+        "four_pillar_improvement": true
+      },
+      "verdict": "POST_HOC_SHADOW_CANDIDATE"
+    },
+    {
+      "pool": "PIT500_ex688",
+      "capital": 2000000,
+      "rule": "EP_LV_LT_VETO",
+      "slots": 5,
+      "roles": "primary|EP",
+      "calmar": 0.5701350599726754,
+      "correlation_e4m": 0.5420125638356454,
+      "alpha": {
+        "metric": "cagr_pp",
+        "delta": 8.913432304933643,
+        "p_upper": 0.11442786069651742,
+        "draws": 200,
+        "block_sessions": 20,
+        "valid_draws": 200
+      },
+      "blend": {
+        "metric": "calmar",
+        "delta": 0.5381926678144873,
+        "p_upper": 0.17412935323383086,
+        "draws": 200,
+        "block_sessions": 20,
+        "valid_draws": 200
+      },
+      "checks": {
+        "calmar": false,
+        "e4m_correlation": true,
+        "equal_weight_alpha": false,
+        "four_pillar_improvement": false
+      },
+      "verdict": "ARCHIVE_ONLY"
+    },
+    {
+      "pool": "PIT500_ex688",
+      "capital": 2000000,
+      "rule": "VD_LV_LT",
+      "slots": 5,
+      "roles": "VD",
+      "calmar": 1.2962020014600093,
+      "correlation_e4m": 0.5419647681477416,
+      "alpha": {
+        "metric": "cagr_pp",
+        "delta": 17.42025528732869,
+        "p_upper": 0.04975124378109453,
+        "draws": 200,
+        "block_sessions": 20,
+        "valid_draws": 200
+      },
+      "blend": {
+        "metric": "calmar",
+        "delta": 0.8484766038642066,
+        "p_upper": 0.07960199004975124,
+        "draws": 200,
+        "block_sessions": 20,
+        "valid_draws": 200
+      },
+      "checks": {
+        "calmar": true,
+        "e4m_correlation": true,
+        "equal_weight_alpha": true,
+        "four_pillar_improvement": true
+      },
+      "verdict": "POST_HOC_SHADOW_CANDIDATE"
+    },
+    {
+      "pool": "PIT800_ex688",
+      "capital": 2000000,
+      "rule": "EP_LV_LT_VETO",
+      "slots": 5,
+      "roles": "EP",
+      "calmar": 0.832525156739562,
+      "correlation_e4m": 0.5382084322677559,
+      "alpha": {
+        "metric": "cagr_pp",
+        "delta": 14.514819265927036,
+        "p_upper": 0.07462686567164178,
+        "draws": 200,
+        "block_sessions": 20,
+        "valid_draws": 200
+      },
+      "blend": {
+        "metric": "calmar",
+        "delta": 0.7859850425567239,
+        "p_upper": 0.03482587064676617,
+        "draws": 200,
+        "block_sessions": 20,
+        "valid_draws": 200
+      },
+      "checks": {
+        "calmar": true,
+        "e4m_correlation": true,
+        "equal_weight_alpha": false,
+        "four_pillar_improvement": true
+      },
+      "verdict": "ARCHIVE_ONLY"
+    },
+    {
+      "pool": "PIT800_ex688",
+      "capital": 2000000,
+      "rule": "VD_LV_LT_VETO",
+      "slots": 5,
+      "roles": "primary|VD",
+      "calmar": 1.4936257503436898,
+      "correlation_e4m": 0.5401302659577285,
+      "alpha": {
+        "metric": "cagr_pp",
+        "delta": 18.461225302379944,
+        "p_upper": 0.03482587064676617,
+        "draws": 200,
+        "block_sessions": 20,
+        "valid_draws": 200
+      },
+      "blend": {
+        "metric": "calmar",
+        "delta": 0.8526699806699047,
+        "p_upper": 0.024875621890547265,
+        "draws": 200,
+        "block_sessions": 20,
+        "valid_draws": 200
+      },
+      "checks": {
+        "calmar": true,
+        "e4m_correlation": true,
+        "equal_weight_alpha": true,
+        "four_pillar_improvement": true
+      },
+      "verdict": "POST_HOC_SHADOW_CANDIDATE"
+    }
+  ],
+  "stock_issues": 0,
+  "etf_issues": 0,
+  "etf_coverage": {
+    "510050.SH": {
+      "rows": 2887,
+      "first": "2015-01-05",
+      "last": "2026-11-20",
+      "availability": "trade_date_close"
+    },
+    "510300.SH": {
+      "rows": 2887,
+      "first": "2015-01-05",
+      "last": "2026-11-20",
+      "availability": "trade_date_close"
+    },
+    "510500.SH": {
+      "rows": 2885,
+      "first": "2015-01-05",
+      "last": "2026-11-20",
+      "availability": "trade_date_close"
+    },
+    "159915.SZ": {
+      "rows": 2886,
+      "first": "2015-01-05",
+      "last": "2026-11-20",
+      "availability": "trade_date_close"
+    },
+    "588000.SH": {
+      "rows": 1459,
+      "first": "2020-11-16",
+      "last": "2026-11-20",
+      "availability": "trade_date_close"
+    },
+    "518880.SH": {
+      "rows": 2887,
+      "first": "2015-01-05",
+      "last": "2026-11-20",
+      "availability": "trade_date_close"
+    },
+    "511010.SH": {
+      "rows": 2887,
+      "first": "2015-01-05",
+      "last": "2026-11-20",
+      "availability": "trade_date_close"
+    },
+    "513100.SH": {
+      "rows": 2886,
+      "first": "2015-01-05",
+      "last": "2026-11-20",
+      "availability": "trade_date_close"
+    },
+    "510880.SH": {
+      "rows": 2887,
+      "first": "2015-01-05",
+      "last": "2026-11-20",
+      "availability": "trade_date_close"
+    }
+  },
+  "stock_units": {
+    "median_ratio": 0.10001084217896442,
+    "min_code_median_ratio": 0.09982728827659132,
+    "max_code_median_ratio": 0.10031885784197975,
+    "vwap_in_range_fraction": 1.0,
+    "observations": 3741502,
+    "vol_shares_per_unit": 100,
+    "amount_rmb_per_unit": 1000
+  }
+}
