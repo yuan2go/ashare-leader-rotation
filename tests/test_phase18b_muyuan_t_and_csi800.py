@@ -643,6 +643,91 @@ class CollectorTests(Offline):
         self.assertEqual(self.guard["attempts"], 0)
 
 
+class FinalConflictsTests(Offline):
+    def fixture(self, code, day, following, close, factor):
+        bar = dict(ts_code=code, open=close, high=close, low=close, close=close, pre_close=close)
+        return {
+            "daily": [dict(bar, trade_date=d) for d in (day, following)],
+            "stk_limit": [dict(ts_code=code, trade_date=following, pre_close=close)],
+            "adj_factor": [dict(ts_code=code, trade_date=d, adj_factor=factor) for d in (day, following)],
+        }
+
+    def test_sse_close_replaces_exact_valuation_row_and_rejects_tampering(self):
+        from urllib.parse import urlencode
+
+        code, day, following = "601801.SH", "20201023", "20201026"
+        frames = self.fixture(code, day, following, "5.32", "2.3451")
+        wrong = dict.fromkeys(ds.pit.APIS["daily_basic"], "") | dict(ts_code=code, trade_date=day, close="5.33")
+        frames["daily_basic"] = [wrong]
+        fields = ds.final_conflicts.QUOTE_FIELDS
+        query = urlencode(dict(begin=day, end=following, select=",".join(fields)))
+        url = f"https://yunhq.sse.com.cn:32042/v1/sh1/dayk/601801?{query}"
+        with TemporaryDirectory() as directory:
+            raw = Path(directory)
+            quote = raw / "official_quotes" / "601801-20201023.json"
+            data = json.dumps(dict(code="601801", kline=[[int(d), *([5.32] * 4), 100, 532]
+                                                               for d in (day, following)])).encode()
+            digest = ds.pit.digest(data)
+            ds.pit.atomic(quote, data)
+            ds.pit.write_json(quote.with_suffix(".receipt.json"),
+                              dict(url=url, file=quote.name, sha256=digest, fields=fields, code="601801"))
+            spec = dict(ts_code=code, trade_date=day, next_open=following, daily_close="5.32", daily_basic_close="5.33",
+                        next_daily_pre_close="5.32", next_limit_pre_close="5.32", unchanged_adj_factor="2.3451",
+                        daily_basic_row_sha256=ds.pit.digest(ds.pit.csv_bytes(ds.pit.APIS["daily_basic"], [wrong])),
+                        document=dict(url=url, file=quote.name, sha256=digest))
+            self.assertEqual(len(ds.final_conflicts.reconcile_close(frames, spec, raw)), 2)
+            self.assertEqual(frames["daily_basic"][0]["close"], "5.32")
+            self.assertEqual(wrong["close"], "5.33")
+            frames["daily_basic"] = [dict(wrong, dv_ttm="1.5")]
+            with self.assertRaisesRegex(ds.pit.Invalid, "精确匹配"):
+                ds.final_conflicts.reconcile_close(frames, spec, raw)
+            quote.write_bytes(data + b" ")
+            with self.assertRaisesRegex(ds.pit.Invalid, "摘要"):
+                ds.final_conflicts.reconcile_close(frames, spec, raw)
+
+    def test_reorganization_without_holder_grant_preserves_reference(self):
+        specs, _ = ds.reorg.load_evidence(ROOT)
+        original_rows = {
+            "600399.SH": ("20181221", "20181228", "0.517", "20181122", "20181106", "3.4408"),
+            "601005.SH": ("20171223", "20171227", "1.15", "20171118", "20171102", "1.0505"),
+        }
+        for code, (notice, listed, conversion, announcement, period, factor) in original_rows.items():
+            with self.subTest(code=code), patch.object(ds.reorg, "verified_documents", return_value={"fixture": "sha"}):
+                spec = specs[code]
+                past, record, ex, resume = (spec[k] for k in ("last_open", "record_date", "event_date", "resume_date"))
+                frames = self.fixture(code, past, resume, spec["reference_price"], factor)
+                frames["adj_factor"].append(dict(ts_code=code, trade_date=ex, adj_factor=factor))
+                vendor = dict(ts_code=code, div_proc="实施", ex_date=ex, record_date=record, pay_date="",
+                              imp_ann_date=notice, div_listdate=listed, cash_div_tax="", stk_bo_rate="",
+                              stk_co_rate=conversion, ann_date=announcement, end_date=period)
+                frames["dividend"] = [vendor]
+                self.assertGreater(Decimal(conversion), 0)
+                event, _ = ds.reorg.normalize(frames, spec, [past, record, ex, resume], Path("."))
+                self.assertEqual(event["bonus_per_share"], 0)
+                self.assertEqual(event["reference_price"], Decimal(spec["last_close"]))
+                self.assertEqual(frames["dividend"], [])
+                frames["dividend"] = [dict(vendor, stk_co_rate="0")]
+                with self.assertRaisesRegex(ds.pit.Invalid, "精确匹配"):
+                    ds.reorg.normalize(frames, spec, [past, record, ex, resume], Path("."))
+
+    def test_holder_transfer_requires_pre_membership_and_keeps_other_actions(self):
+        _, transfers, _ = ds.final_conflicts.load(ROOT)
+        spec = transfers["600537.SH"]
+        day, following, effective = spec["transfer_date"], spec["first_tradable"], spec["first_effective"]
+        days = ["20150105", day, following, "20150130", effective]
+        frames = self.fixture("600537.SH", day, following, "15.02", "2.0967")
+        transfer = dict(ts_code="600537.SH", div_proc="实施", ex_date="", record_date="20141204", pay_date="",
+                        imp_ann_date="20150129", div_listdate="20150129", cash_div_tax="0.0",
+                        stk_bo_rate="0.1", stk_co_rate="", ann_date="20130427", end_date="20130427")
+        ordinary = dict(transfer, ex_date="20150601")
+        frames["dividend"] = [transfer, ordinary]
+        with patch.object(ds.reorg, "verified_documents", return_value={"fixture": "sha"}):
+            with self.assertRaisesRegex(ds.pit.Invalid, "首个可持有日"):
+                ds.final_conflicts.isolate_transfer(frames, spec, days, following, Path("."))
+            ds.final_conflicts.isolate_transfer(frames, spec, days, effective, Path("."))
+        self.assertEqual(frames["dividend"], [ordinary])
+
+
 class ReleaseTests(Offline):
     def test_inherited_protection_before_and_after(self):
         report = json.loads(RELEASE.read_bytes())

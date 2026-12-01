@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
+from research.pit import phase18b_final_conflicts as final_conflicts
 from research.pit import phase18b_reorganizations as reorg
 from research.pit import pit_dataset as pit
 
@@ -483,7 +484,8 @@ def supplement_alias_limits(get, item, days, spec, raw_dir, frames, audit):
 
 
 def one_stock(get, item, days, audit, overrides, *, evidence=None, alias=None,
-              pre_member_compensation=None, initial_suspension=None, deferred_transfer=None, source_hashes=None):
+              pre_member_compensation=None, initial_suspension=None, deferred_transfer=None,
+              verified_close=None, pre_member_transfer=None, source_hashes=None):
     frames = {}
     for api, fields in pit.APIS.items():
         args = pit.stock_request(api, item, days)
@@ -498,6 +500,19 @@ def one_stock(get, item, days, audit, overrides, *, evidence=None, alias=None,
         fields = pit.APIS[api]
         request = pit.stock_request(api, item, days)
         overrides.store.save(pit.stock_key(api, item["ts_code"]), fields, request, frames[api], "phase18b_receipts")
+    if verified_close is not None:
+        used = final_conflicts.reconcile_close(frames, verified_close, overrides.store.root / "raw")
+        if source_hashes is not None:
+            source_hashes.update(used)
+        audit.append(pit.audit_row(item["ts_code"], final_conflicts.CLOSE, verified_close["trade_date"],
+                                  official_evidence=verified_close))
+    if pre_member_transfer is not None:
+        terms, first_member = pre_member_transfer
+        used = final_conflicts.isolate_transfer(frames, terms, days, first_member, overrides.store.root / "raw")
+        if source_hashes is not None:
+            source_hashes.update(used)
+        audit.append(pit.audit_row(item["ts_code"], final_conflicts.TRANSFER, terms["transfer_date"],
+                                  terms["first_tradable"], official_evidence=terms))
     if initial_suspension is not None:
         notice, first_member = initial_suspension
         added, used = reorg.restore_initial_suspension(item, frames, notice, days, first_member,
@@ -592,6 +607,9 @@ def compile_dataset(repo, output, signed_dir):
     suspensions, suspension_manifest_sha = reorg.load_evidence(repo, reorg.INITIAL_SUSPENSIONS)
     transfers, transfer_manifest_sha = reorg.load_evidence(repo, reorg.DEFERRED_TRANSFERS)
     aliases, alias_manifest_sha = load_aliases(repo)
+    verified_closes, pre_member_transfers, final_conflicts_sha = final_conflicts.load(repo)
+    pit.require((verified_closes.keys() | pre_member_transfers.keys()) <= incremental,
+                "末批核销白名单包含非增量股票")
     review_sources = {}
     override_store = pit.Store(output)
     overrides = pit.VerifiedOverrides(override_store, codes=incremental)
@@ -602,6 +620,8 @@ def compile_dataset(repo, output, signed_dir):
             observations, audit = one_stock(
                 get, catalog[c], days, reconciliation, overrides, evidence=reorganizations.get(c),
                 alias=aliases.get(c), deferred_transfer=transfers.get(c), source_hashes=review_sources,
+                verified_close=verified_closes.get(c),
+                pre_member_transfer=(pre_member_transfers[c], first_member) if c in pre_member_transfers else None,
                 pre_member_compensation=(compensation[c], first_member) if c in compensation else None,
                 initial_suspension=(suspensions[c], first_member) if c in suspensions else None)
             builder.add_stock(c, observations, audit)
@@ -709,6 +729,10 @@ def compile_dataset(repo, output, signed_dir):
                                                          if r["rule"] == reorg.SUSPENSION_ACTION}),
                     verified_deferred_transfers=sorted({r["ts_code"] for r in reconciliation
                                                         if r["rule"] == reorg.TRANSFER_ACTION}),
+                    verified_sse_close_conflicts=sorted({r["ts_code"] for r in reconciliation
+                                                         if r["rule"] == final_conflicts.CLOSE}),
+                    verified_pre_membership_holder_transfers=sorted({r["ts_code"] for r in reconciliation
+                                                                    if r["rule"] == final_conflicts.TRANSFER}),
                     moneyflow=dict(member_open_rows=int(active.sum()), complete_member_open_rows=covered,
                                    missing_fraction=1 - covered / int(active.sum())),
                     stock_issues=0, etf_issues=None, production_replay=False)
@@ -727,6 +751,7 @@ def compile_dataset(repo, output, signed_dir):
                                         verified_initial_suspension_spec_sha256=suspension_manifest_sha,
                                         verified_deferred_transfer_spec_sha256=transfer_manifest_sha,
                                         verified_alias_spec_sha256=alias_manifest_sha,
+                                        verified_final_conflicts_spec_sha256=final_conflicts_sha,
                                         compiled_sha256={f: pit.digest((dest / f).read_bytes()) for f in sorted(FILES)}))
     return coverage
 
@@ -753,6 +778,7 @@ def verify(dest, *, verify_receipts=False):
         for rel, checksum in manifest.get("reused_sources_sha256", {}).items():
             path = Path(rel)
             pit.require(path.as_posix() == rel and len(path.parts) == 2 and
-                        path.parts[0] in ("catalog", "phase13_disclosure_date", "official_notices"), "签发复用路径无效")
+                        path.parts[0] in ("catalog", "phase13_disclosure_date", "official_notices", "official_quotes"),
+                        "签发复用路径无效")
             pit.require(pit.digest((raw / path).read_bytes()) == checksum, "签发复用底稿摘要不符")
     return manifest
