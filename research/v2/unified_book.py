@@ -218,7 +218,7 @@ class Account:
                 self.recorded[code, key] = [(lot.bought, lot.shares) for lot in pos.lots]
 
 
-def targets(account, market, i, pending, chosen, sleeves, slots, standalone_plan):
+def targets(account, market, i, pending, chosen, sleeves, slots, standalone_plan, *, stock_veto=()):
     """Process sell orders first. Carry blocked or ADV-truncated orders forward."""
     opening = [values[i] for values in market.open_ticks]
     buy_orders = []
@@ -268,6 +268,9 @@ def targets(account, market, i, pending, chosen, sleeves, slots, standalone_plan
     order = [{c: k for k, c in enumerate(group)} for group in chosen]
     stock_exposure = sum(pos.shares * int(opening[STOCK][c]) for c, pos in account.positions[STOCK].items())
     for s, c, wanted, budget in sorted(buy_orders, key=lambda x: (x[0], order[x[0]][x[1]])):
+        if s == STOCK and c in stock_veto:
+            pending[s].discard(c)
+            continue
         if not market.buyable[s][i, c] or s == STOCK and not market.member[i, c]:
             continue
         owned = account.positions[s]

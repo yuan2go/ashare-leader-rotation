@@ -249,7 +249,8 @@ def macro_replay(market, span, capital, settings, model, schedule):
     return book
 
 
-def defense_replay(market, span, capital, settings, model, defense, attack, industries, scores=None, *, legacy_x3=False):
+def defense_replay(market, span, capital, settings, model, defense, attack, industries, scores=None, *,
+                   legacy_x3=False, stock_veto=None):
     """Signed E4M timing with the registered defense selection and sleeve budget."""
     first, end = bisect_left(market.days, span[0]), bisect_right(market.days, span[1])
     hybrid = model == HYBRID
@@ -291,9 +292,11 @@ def defense_replay(market, span, capital, settings, model, defense, attack, indu
         caps = ((max(0, sleeve[STOCK]), floor(max(0, sleeve[ETF] - div_value) * active))
                 if hybrid else budgets(settings, nav, sleeve, active))
         if prev in defense:
-            chosen = select(defense[prev], account.positions[STOCK], market.close_ticks[STOCK][prev],
-                            caps[STOCK] // slots, industries, model, scores[prev] if scores is not None else None)
             held = account.positions[STOCK]
+            veto = () if stock_veto is None else stock_veto.get(i, ())
+            rank = tuple(c for c in defense[prev] if c not in veto or (c in held and not monthly))
+            chosen = select(rank, held, market.close_ticks[STOCK][prev],
+                            caps[STOCK] // slots, industries, model, scores[prev] if scores is not None else None)
             band = settings.clock == CONT and abs(opening[STOCK] - caps[STOCK]) < .02 * nav
             pending[STOCK].update(set(chosen).symmetric_difference(held) if band else set(chosen) | held.keys())
         if cross and settings.clock != CONT:
@@ -309,7 +312,8 @@ def defense_replay(market, span, capital, settings, model, defense, attack, indu
                 auction(account, market, i, pending, (dict.fromkeys(chosen, caps[STOCK] // slots), buys),
                         (slots, len(buys)), cap_hits)
             else:
-                targets(account, market, i, pending, (chosen, attack_picks), caps, (slots, 1), None)
+                targets(account, market, i, pending, (chosen, attack_picks), caps, (slots, 1), None,
+                        stock_veto=() if stock_veto is None else stock_veto.get(i, ()))
         elapsed = market.ordinals[i] - market.ordinals[prev] if i > first else 0
         credit(account, interest.accrue(elapsed, cash, account.cash, month_end=i in market.month_end))
         account.terminal(market, i, pending[STOCK])
