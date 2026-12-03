@@ -74,13 +74,18 @@ WITH progress AS (
     ) AS cumulative
     FROM progress
 ), changes AS (
-    SELECT ts_code,ann_date,cumulative-coalesce(lag(cumulative) OVER (PARTITION BY ts_code,exp_date ORDER BY ann_date),0) AS amount
+    SELECT ts_code,ann_date,exp_date,
+           cumulative-coalesce(lag(cumulative) OVER (PARTITION BY ts_code,exp_date ORDER BY ann_date),0) AS amount
     FROM confirmed
 ), by_day AS (
-    SELECT ts_code,ann_date,sum(amount) AS amount FROM changes GROUP BY ts_code,ann_date
+    SELECT ts_code,ann_date,
+           coalesce(sum(amount) FILTER (WHERE exp_date IS NOT NULL),0) AS identified,
+           coalesce(sum(amount) FILTER (WHERE exp_date IS NULL),0) AS ambiguous
+    FROM changes GROUP BY ts_code,ann_date
 )
-SELECT ts_code,ann_date,sum(amount) OVER (PARTITION BY ts_code ORDER BY ann_date) AS cumulative
-FROM by_day;
+SELECT ts_code,ann_date,
+       greatest(sum(identified) OVER timeline,sum(ambiguous) OVER timeline) AS cumulative
+FROM by_day WINDOW timeline AS (PARTITION BY ts_code ORDER BY ann_date);
 
 CREATE OR REPLACE VIEW v_cn_pit_buyback_12m AS
 SELECT p.trade_date,p.ts_code,
@@ -92,13 +97,18 @@ ASOF LEFT JOIN v_phase25_buyback_cumulative past
     ON p.ts_code=past.ts_code AND (p.trade_date - INTERVAL '365 days')>past.ann_date;
 
 CREATE OR REPLACE VIEW v_cn_pit_quality_panel AS
-WITH combined AS (
+-- DuckDB can simplify an ASOF LEFT JOIN against a statically empty typed view
+-- to an empty result. This row has no matching security and preserves the left side.
+WITH valuation_source AS (
+    SELECT * FROM v_phase25_raw_valuations
+    UNION ALL SELECT ''::VARCHAR, DATE '0001-01-01', NULL::DOUBLE, NULL::DOUBLE
+), combined AS (
     SELECT p.*, t.* EXCLUDE (ts_code), v.total_mv, v.trade_date AS valuation_as_of,
            v.dv_ttm AS visible_dv_ttm, r.buyback_amt_12m,
            CASE WHEN v.dv_ttm>0 THEN v.total_mv*v.dv_ttm/100 END AS est_cash_div_ttm
     FROM v_cn_equity_pit300_bars p
     ASOF LEFT JOIN v_cn_pit_ttm_snapshots t ON p.ts_code=t.ts_code AND p.trade_date>t.f_ann_date
-    ASOF LEFT JOIN v_phase25_raw_valuations v ON p.ts_code=v.ts_code AND p.trade_date>v.trade_date
+    ASOF LEFT JOIN valuation_source v ON p.ts_code=v.ts_code AND p.trade_date>v.trade_date
     LEFT JOIN v_cn_pit_buyback_12m r ON p.ts_code=r.ts_code AND p.trade_date=r.trade_date
 )
 SELECT *, fcf_ttm/nullif(total_mv,0) AS fcf_yield,
