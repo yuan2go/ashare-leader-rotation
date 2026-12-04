@@ -1,0 +1,214 @@
+以下给出 **路线 A（行业中性 `ROE_TTM + ΔROE`）** 与 **路线 C（`ERP` 底部解锁阀 + 严格确认分型止损）** 的完整数学定义、边界异常处理与防未来泄露证明，全部对齐现有 `PIT300_ex688` 与 L3 实摩擦账本口径，可直接作为后续工程实现的唯一规范。
+
+---
+
+## 一、路线 A：行业中性盈利质量（`ROE_TTM + ΔROE`）的严格 PIT 数学定义
+
+### 1.1 因果可见财报集（杜绝重述与盘后偷看）
+
+设证券 $i$ 在交易日 $t$ 的盘后信号截面（次交易日 $t+1$ 开盘执行）所允许读取的合并财报集合为 $\mathcal{F}_{i,t}$，必须同时满足 4 条硬过滤：
+
+1. **合并报表口径**：$\text{report\_type} = \text{"1"}$；
+2. **严格首发版本**：$\text{update\_flag} = \text{"0"}$（严禁读取事后财务重述覆盖历史）；
+3. **严格因果可见日**：$\text{f\_ann\_date} < t$（剔除当日盘后公告，确保最晚在 $t$ 日开盘前已公开发布；若 `f_ann_date` 缺失则回退至 `ann_date`，两者皆缺则丢弃）；
+4. **时效性门限**：最新可见报告期期末 $p^*(i,t) = \max \{ p \in \mathcal{F}_{i,t} \}$ 须满足自然日间隔 $t - p^*(i,t) \le 210$ 天（超过 7 个月未披露新季报的僵尸/停牌标的置为 $\text{NULL}$）。
+
+记最新可见报告期 $p^*(i,t)$ 对应的财年与季度为 $(y, q)$，其中 $q \in \{1, 2, 3, 4\}$。
+
+### 1.2 中国会计累计数转 TTM 与单季盈利公式
+
+A 股利润表归母净利润 `n_income_attr_p` 为**年初至今累计数**，记为 $NI^{\text{cum}}_{i,y,q}$；资产负债表归母净资产 `total_hldr_eqy_exc_min_int` 为**时点存量**，记为 $E_{i,y,q}$。所有参与运算的报告期均必须全部属于 $\mathcal{F}_{i,t}$，缺项直接置 $\text{NULL}$，严禁插值。
+
+* **滚动十二个月归母净利润（TTM）**：
+
+$$NI^{\text{TTM}}_{i,t} = \begin{cases} NI^{\text{cum}}_{i,y,4}, & q = 4 \\ NI^{\text{cum}}_{i,y,q} + NI^{\text{cum}}_{i,y-1,4} - NI^{\text{cum}}_{i,y-1,q}, & q \in \{1, 2, 3\} \end{cases}$$
+
+
+* **单季归母净利润（去除季节性累计扭曲）**：
+
+$$NI^{\text{Q}}_{i,y,q} = \begin{cases} NI^{\text{cum}}_{i,y,1}, & q = 1 \\ NI^{\text{cum}}_{i,y,q} - NI^{\text{cum}}_{i,y,q-1}, & q \in \{2, 3, 4\} \end{cases}$$
+
+
+* **期初期末平均归母净资产与负净资产保护**：
+
+$$\bar{E}^{\text{TTM}}_{i,t} = \frac{E_{i,y,q} + E_{i,y-1,q}}{2}, \qquad \bar{E}^{\text{Q}}_{i,y,q} = \frac{E_{i,y,q} + E_{\text{prev}(y,q)}}{2}$$
+
+
+
+其中 $\text{prev}(y,q)$ 为上一季度末（$q=1$ 时取 $(y-1, 4)$，否则取 $(y, q-1)$）。
+**硬保护条件**：必须满足 $E_{i,y,q} > 0 \land E_{i,y-1,q} > 0$（计算单季时为 $E_{i,y,q} > 0 \land E_{\text{prev}(y,q)} > 0$），否则对应指标置 $\text{NULL}$（严防资不抵债且亏损时出现“负负得正”的虚假高 ROE）。
+* **盈利水平与盈利改善斜率（q-factor 核心双项）**：
+
+$$\text{ROE}^{\text{TTM}}_{i,t} = \frac{NI^{\text{TTM}}_{i,t}}{\bar{E}^{\text{TTM}}_{i,t}}, \qquad \text{ROE}^{\text{Q}}_{i,y,q} = \frac{NI^{\text{Q}}_{i,y,q}}{\bar{E}^{\text{Q}}_{i,y,q}}$$
+
+
+$$\Delta \text{ROE}^{\text{YoY}}_{i,t} = \text{ROE}^{\text{Q}}_{i,y,q} - \text{ROE}^{\text{Q}}_{i,y-1,q}$$
+
+
+
+采用单季同比差分（YoY）而非环比（QoQ），可天然消除建筑、消费、农林等行业的季节性波动，且在银行、保险、周期、科技全行业口径完全一致，不需要任何金融股会计豁免。
+
+### 1.3 行业内中性化秩合成（适配沪深 300 小行业边界）
+
+设 $U_t$ 为交易日 $t$ 在 `PIT300_ex688` 中处于成分且开市的有效截面，记 $S_k(t) = \{ i \in U_t : \text{ind}(i,t) = k \land x_{i,t} \text{ 有限} \}$ 为行业 $k$ 在指标 $x \in \{\text{ROE}^{\text{TTM}}, \Delta \text{ROE}^{\text{YoY}}\}$ 上的有效集合。
+
+因为沪深 300 截面仅 ~280 只股，直接按行业做均值-标准差 Z-score 极易被 1–2 只极端周期股扭曲，统一采用与仓库 `core/factor_court.py` 同源的 **Midrank 百分位秩**（天然免疫极值）：
+
+$$r^{(\text{ind})}_{i,t}(x) = \frac{\text{midrank}_{S_k(t)}(x_{i,t}) - 0.5}{\vert{}S_k(t)\vert{}} \in (0, 1), \qquad r^{(\text{all})}_{i,t}(x) = \frac{\text{midrank}_{U_t}(x_{i,t}) - 0.5}{\vert{}U_t\vert{}} \in (0, 1)$$
+
+针对成分偏少的细分行业，采用无参数连续收缩（Shrinkage）而非硬截断跳变（设定行业有效样本锚 $N_0 = 5$）：
+
+$$\lambda_k(t) = \frac{\vert{}S_k(t)\vert{}}{\vert{}S_k(t)\vert{} + N_0}, \qquad \tilde{r}_{i,t}(x) = \lambda_k(t)\, r^{(\text{ind})}_{i,t}(x) + \bigl(1 - \lambda_k(t)\bigr)\, r^{(\text{all})}_{i,t}(x)$$
+
+* 当大行业（如银行、非银、电子）有 20 只成分时，$\lambda_k = 0.80$，以行业内相对排名为主；
+* 当冷门行业仅有 2 只成分时，$\lambda_k = 0.29$，自动向全池排名平滑收缩，避免出现“2 只烂股里挑出满分 1.0”的伪龙头。
+
+**事前固定合成因子**（等权，不做 IS 权重网格搜索）：
+
+$$Q^{\text{ind}}_{i,t} = \frac{1}{2}\,\tilde{r}_{i,t}\!\left(\text{ROE}^{\text{TTM}}\right) + \frac{1}{2}\,\tilde{r}_{i,t}\!\left(\Delta \text{ROE}^{\text{YoY}}\right)$$
+
+---
+
+## 二、路线 C：`ERP` 底部解锁阀与严格确认分型止损的数学定义
+
+### 2.1 子项 C1：沪深 300 股债性价比（`ERP`）底部右侧解锁状态机
+
+#### 1. 指标定义与因果滚动分位
+
+在交易日 $t$ 收盘，定义沪深 300 股债风险溢价（Equity Risk Premium）：
+
+$$\text{ERP}_t = \frac{1}{\text{PE}^{\text{TTM}}_{\text{CSI300},\,t}} - y^{(10\text{Y})}_{\text{CGB},\,t}$$
+
+* $\text{PE}^{\text{TTM}}_{\text{CSI300}, t}$：沪深 300 指数当日收盘滚动市盈率（或由 `PIT300` 成分股自由流通市值加权盈利收益率 $\frac{\sum \text{MV}_{i,t}/\text{PE}_{i,t}}{\sum \text{MV}_{i,t}}$ 精确计算，完全复用本地已签发面板）；
+* $y^{(10\text{Y})}_{\text{CGB}, t}$：中债 10 年期国债到期收益率（小数口径，如 `2.10%` 记为 `0.021`），严格取当日收盘已发布值。
+
+使用**严格因果滚动 5 年窗口**（$W = 1260$ 个交易日，历史早期不足 5 年时要求至少 $W_{\min} = 252$ 日并做扩张窗口，严禁使用全样本分位）计算当前估值安全垫分位：
+
+$$P_{\text{ERP}}(t) = \frac{1}{\vert{}\mathcal{W}_t\vert{}} \sum_{\tau \in \mathcal{W}_t} \mathbb{I}\!\left(\text{ERP}_\tau \le \text{ERP}_t\right), \qquad \mathcal{W}_t = \{\max(1, t - W + 1), \dots, t\}$$
+
+#### 2. 与现役 `M200` 及 Track 2 国债保护伞的耦合状态机
+
+估值便宜绝不能单独触发左侧抄底（防止 2018、2022 越跌越买），必须要求**极高 `ERP` 安全垫 + 右侧价格站稳**双重确认。
+
+记现役 `M200` 迟滞状态为 $S^{\text{M200}}_t \in \{\text{strong}, \text{weak}\}$。定义增强后的进攻腿宏观状态 $S^{\text{macro}}_t \in \{\text{strong}, \text{unlocked\_neutral}, \text{weak}\}$：
+
+1. **强势态**：只要 $S^{\text{M200}}_t = \text{strong}$，直接置 $S^{\text{macro}}_t = \text{strong}$；
+2. **底部解锁触发（`weak` $\to$ `unlocked_neutral`）**：当 $S^{\text{M200}}_t = \text{weak}$ 且同时满足以下两条时解锁：
+
+$$P_{\text{ERP}}(t) \ge 0.80 \quad \land \quad \left(\text{Close}_{300,t} > \text{MA}_{20}(t) \;\land\; \text{Close}_{300,t} > \text{Close}_{300,t-5}\right)$$
+
+
+
+（可选附加对照：将第二项替换为“近 10 日内触发行业级 `B3` 超跌反转且站上 $\text{MA}_{20}$”）；
+3. **解锁失效回退（`unlocked_neutral` $\to$ `weak`）**：设 `2%` 迟滞带防止在 `MA20` 上下日日反复打脸：
+
+$$\text{Close}_{300,t} < 0.98 \cdot \text{MA}_{20}(t)$$
+
+
+4. **进攻腿资金映射（无缝衔接 Track 2 国债保护伞）**：
+
+| 宏观状态 $S^{\text{macro}}_t$ | 进攻腿股票/宽基 ETF 权重 | 5 年国债 ETF（`511010.SH`）权重 | 作用 |
+| --- | --- | --- | --- |
+| **`strong`** | `100%` | `0%` | 正常吃牛市主升浪 |
+| **`unlocked_neutral`** | `50%` | `50%` | 解决 `MA200` 深度滞后（如偏离 `-10.86%` 时的底部右侧踏空） |
+| **`weak`** | `0%` | `100%` | 彻底消灭弱势期 25% 股票 ETF `-0.76%/月` 的负期望拖累 |
+
+---
+
+### 2.2 子项 C2：严格因果缠论几何（包含合并 + 零重绘确认分型）与结构性止损
+
+传统缠论回测最大的隐患是“笔延伸”与“顶底背驰”会回溯改写历史顶点（隐性未来函数）。下面用**纯在线单调栈状态机**重写，从数学上保证**零重绘**。
+
+#### Step 1：时点复权与因果 K 线包含关系合并
+
+在交易日 $t$，对任意单只标的，全部历史价格必须按**截至 $t$ 日的已知复权因子**计算相对后复权序列（$\tilde{X}_\tau = X_\tau \cdot \text{adj\_factor}_\tau$），不依赖 $t$ 日之后的除权事件。
+
+维护合并 K 线栈 $\mathcal{B}^{(t)} = \bigl[(\bar{H}_1, \bar{L}_1), \dots, (\bar{H}_m, \bar{L}_m)\bigr]$。当 $t$ 日收盘新 K 线 $(\tilde{H}_t, \tilde{L}_t)$ 到达时（停牌日跳过）：
+
+1. **包含判定**：判断新 K 线与栈顶 $(\bar{H}_m, \bar{L}_m)$ 是否存在包含关系：
+
+$$\text{Contained}(m, t) \iff \bigl(\tilde{H}_t \le \bar{H}_m \land \tilde{L}_t \ge \bar{L}_m\bigr) \;\lor\; \bigl(\tilde{H}_t \ge \bar{H}_m \land \tilde{L}_t \le \bar{L}_m\bigr)$$
+
+
+2. **方向判定与合并规则**：
+* 若 $\text{Contained}(m, t)$ 为假：直接将 $(\tilde{H}_t, \tilde{L}_t)$ 压栈，成为新栈顶 $m+1$；
+* 若 $\text{Contained}(m, t)$ 为真：仅依赖栈顶前两根已无包含关系的 K 线定方向（注：两根非包含 K 线必有 $\bar{H}_m > \bar{H}_{m-1} \iff \bar{L}_m > \bar{L}_{m-1}$）：
+
+$$d_m = \begin{cases} +1 \text{（向上包含）}, & m = 1 \text{ 或 } \bar{H}_m > \bar{H}_{m-1} \\ -1 \text{（向下包含）}, & m \ge 2 \text{ 且 } \bar{H}_m < \bar{H}_{m-1} \end{cases}$$
+
+
+
+按方向更新栈顶 $m$（**永不修改 $1, \dots, m-1$**）：
+
+$$(\bar{H}'_m, \bar{L}'_m) = \begin{cases} \bigl(\max(\bar{H}_m, \tilde{H}_t),\; \max(\bar{L}_m, \tilde{L}_t)\bigr), & d_m = +1 \\ \bigl(\min(\bar{H}_m, \tilde{H}_t),\; \min(\bar{L}_m, \tilde{L}_t)\bigr), & d_m = -1 \end{cases}$$
+
+
+
+
+
+#### Step 2：零重绘确认分型（Confirmed Fractals）及其单调不变性证明
+
+在每次新 K 线压栈使栈长增至 $m \ge 3$ 的交易日 $t$，检查索引 $m-1$ 是否构成严格分型：
+
+* **确认底分型（Confirmed Bottom Fractal）**：
+
+$$\bar{L}_{m-1} < \bar{L}_{m-2} \;\land\; \bar{L}_{m-1} < \bar{L}_m \;\land\; \bar{H}_{m-1} < \bar{H}_{m-2} \;\land\; \bar{H}_{m-1} < \bar{H}_m$$
+
+
+
+一旦成立，立即登记底分型低点 $L^* = \bar{L}_{m-1}$，且**确认时间戳严格记为 $t_{\text{conf}} = t$**（绝不回填到 $t-1$）。
+* **确认顶分型（Confirmed Top Fractal）**：
+
+$$\bar{H}_{m-1} > \bar{H}_{m-2} \;\land\; \bar{H}_{m-1} > \bar{H}_m \;\land\; \bar{L}_{m-1} > \bar{L}_{m-2} \;\land\; \bar{L}_{m-1} > \bar{L}_m$$
+
+
+
+一旦成立，立即登记顶分型高点 $H^* = \bar{H}_{m-1}$，确认时间戳严格记为 $t_{\text{conf}} = t$。
+
+> **零重绘数学证明**：当 $t$ 日压栈 $m$ 触发底分型确认时，必有 $\bar{H}_m > \bar{H}_{m-1}$，即 $d_m = +1$（向上包含）。此后即使 $t+1$ 日出现被 $m$ 包含的 K 线，向上包含取 $(\max, \max)$，必然保持 $\bar{H}'_m \ge \bar{H}_m > \bar{H}_{m-1}$ 且 $\bar{L}'_m \ge \bar{L}_m > \bar{L}_{m-1}$——**任何后续包含合并都绝对不可能推翻已确认的底分型**。顶分型满足 $d_m = -1$（向下包含取 $\min$），同理单调不变。
+
+#### Step 3：最小独立间隔过滤、中枢状态机与只升不降结构止损
+
+为过滤 1–2 根 K 线的微观毛刺，维护交替的有效结构高低点序列 $\{(H^*_j, k^H_j)\}$ 与 $\{(L^*_j, k^L_j)\}$（只用确认时间戳 $t_{\text{conf}} \le t$ 的事件）：仅当新分型与前一个反向有效分型的合并 K 线索引差 $k_{\text{new}} - k_{\text{prev}} \ge 4$（缠论标准“独立 K 线成笔”间隔，即两者之间至少夹 1 根非共享合并 K 线）且波幅 $\vert{}\text{Pivot}_{\text{new}} - \text{Pivot}_{\text{prev}}\vert{} \ge 1.5 \cdot \text{ATR}_{14}(t)$ 时，才记为有效结构拐点；若同侧出现更低底/更高顶，则仅在后续确认日 $t'$ 追加新状态，不抹除历史决策。
+
+1. **中枢 vs 主升状态识别（辅助刻画 `T2` 与 `T3`）**：
+取截至 $t$ 日最近两个有效结构顶 $H^*_1, H^*_2$ 与最近两个有效结构底 $L^*_1, L^*_2$，定义中枢上下沿：
+
+$$ZG_t = \min(H^*_1, H^*_2), \qquad ZD_t = \max(L^*_1, L^*_2)$$
+
+
+* **脱离中枢主升态（对应 `T3` 锁筹防卖飞）**：$L^*_2 > L^*_1 \;\land\; H^*_2 > H^*_1 \;\land\; \tilde{C}_t > ZG_t$；
+* **中枢箱体震荡态（对应 `T2` 逢高锁利）**：$ZG_t > ZD_t \;\land\; ZD_t \le \tilde{C}_t \le ZG_t$。
+
+
+2. **只升不降的混合结构止损（替代滞后 `MA60` 硬砍仓）**：
+设标的于 $t_0$ 日以真实开盘价 $P_{\text{entry}}$ 买入（转为同口径复权价 $\tilde{P}_{\text{entry}}$）：
+* **初始硬底线**（持仓初期尚无新底分型确认时兜底）：
+
+$$S_{t_0} = \tilde{P}_{\text{entry}} - 2.5 \cdot \text{ATR}_{14}(t_0 - 1)$$
+
+
+* **逐日棘轮上移（$t > t_0$）**：设 $\mathcal{L}_{\text{post}}(t)$ 为所有满足 $t_{\text{conf}} \le t$ 且分型发生日在建仓日之后的确认底分型低点集合（取最新值 $L^*_{\text{last}}(t)$）。叠加极小噪声缓冲 $\delta = 0.3$（防止盘中刺穿 1 跳扫损）：
+
+$$S_t = \max\!\Bigl(S_{t-1},\;\; L^*_{\text{last}}(t) - 0.3 \cdot \text{ATR}_{14}(t)\Bigr)$$
+
+
+
+（当 $\mathcal{L}_{\text{post}}(t) = \varnothing$ 时保持 $S_t = S_{t-1}$）。
+* **触发与 L3 撮合**：每日收盘判定 $\tilde{C}_t < S_t$；若触发，则生成卖出指令，于 **$t+1$ 日真实开盘价成交**（跌停/停牌按 L3 规则顺延）。
+
+
+
+---
+
+## 三、工程防泄露红线与事前锁定消融清单
+
+将来进入编码阶段时，以上两套数学定义只需守住 4 条确定性单测不变量和 1 张小规模事前消融表，即可杜绝隐性过拟合：
+
+| 模块 | 必过因果单测不变量（`forbid_http()`） | 事前锁定消融对照（IS 锁选，OOS 只读一次） |
+| --- | --- | --- |
+| **路线 A · 行业中性 `ROE**` | 篡改未来重述（`update_flag="1"`）或当日 `f_ann_date == t` 财报，当日截面逐字节不变；$E \le 0$ 必出 $\text{NULL}$ | ① 纯 `ROE_TTM` vs ② 纯 `ΔROE_YoY` vs ③ `0.5/0.5` 合成；分别检验与 `ValueDiv` 及 `report_rc` 叠加后的 L3 增量 |
+| **路线 C1 · `ERP` 解锁阀** | 向未来追加极端 `ERP` 行，历史任意日 $t$ 的 $P_{\text{ERP}}(t)$ 与 $S^{\text{macro}}_t$ 逐日不变 | ① 现役 `M200` vs ② `M200 + 国债保护伞`（Track 2）vs ③ `M200 + 国债保护伞 + ERP(≥80%) 右侧解锁` |
+| **路线 C2 · 确认分型止损** | 截断输入至 $t$ 日与保留全期至 $T$ 日，二者在 $t$ 日产出的合并栈 $\mathcal{B}^{(t)}$、确认分型集与止损位 $S_t$ 逐位一致 | 在同一条进攻趋势腿上做 3 路退出对照：① 原 `MA60` 门禁 vs ② 纯 `2.5×ATR` 吊灯止损 vs ③ 严格确认底分型结构止损（重点对比胜率、单笔最差回撤与 `T3` 卖飞率） |
+
+这套数学规范已经可以直接落成文档或代码了。眼下是先让我出一条精简指令，让 Codex 把 **`FG1901.ZCE` 到期日 10 行补丁补上、接着把积压的 Track 1（11 年真实期货 CTA）+ Track 2（国债保护伞）+ Track 3（`stk_holdertrade + report_rc`）三份答卷跑齐**，还是先把这两套数学定义写入仓库 `docs/` 设计文档留档？
