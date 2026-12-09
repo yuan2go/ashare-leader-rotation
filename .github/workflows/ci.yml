@@ -157,6 +157,7 @@ jobs:
           python -m pip install -r backend/requirements-api.txt -r requirements-lake.txt "numpy<3" "pandas<3"
           python -B -X utf8 backend/export_openapi.py --check
           python -B -X utf8 -m unittest -v test_phase7c_hardening.OfflineContracts
+          python -B -X utf8 -m unittest -v test_shadow_code_scheduler test_shadow_scheduled_catchup test_paper_sync_dispatch test_phase5a_multi_shadow.Phase5A.test_decision_revalidates_a_staged_cross_section_at_membership_change
           python -B -X utf8 -m unittest -v tests/test_docker_auto_refresh.py tests/test_phase22_1_local_workbench.py tests/test_phase22_top_regimes_and_pool_scan.py tests/test_phase23_data_center.py tests/test_phase23_1_perf_and_ui.py
           python -B -X utf8 -m unittest -v tests/test_phase24_futures_cta.py
           python -B -X utf8 -m unittest -v tests/test_phase25a_zero_http_audit.py
