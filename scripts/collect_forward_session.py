@@ -155,12 +155,11 @@ class Collector:
         self.evidence.setdefault(tag or api, []).extend(refs)
         return rows
 
-    def valuation(self, day):
+    def valuation(self, day, *, use_staged=True):
         path = self.out / "factor_staging" / (day + ".json")
         self.reuse_signed_valuation(day,path)
-        refs = None
-        if path.exists():
-            staged = fs.load(path)
+        staged = fs.load(path) if use_staged and path.is_file() else None
+        if staged is not None:
             need(staged["observation_date"] == day, "估值缓存日期不符")
             refs = staged["receipts"]
         else:
@@ -174,18 +173,23 @@ class Collector:
             for code, row in fs.factor_rows(raw, receipt, day):
                 need(code not in rows, "估值分页存在重复证券")
                 rows[code] = row
-        if path.exists():
+        if staged is not None:
             need(rows == staged["rows"], "估值缓存与源响应不一致")
         return dict(observation_date=day, rows=rows), refs, receipts
 
-    def stage(self, day, members, open_codes):
+    def stage(self, day, members, open_codes, following):
         data, refs, receipts = self.valuation(day)
+        need(all(value is None or fs.finite(value) for row in data["rows"].values() for value in row.values()),
+             "估值源行包含非数值字段")
         published(bool(data["rows"]) and members & open_codes <= data["rows"].keys(), "当日盘后估值未完整发布")
+        timely = fs.classify(day, following, receipts) == fs.STRICT
         path = self.out / "factor_staging" / (day + ".json")
         if not path.exists():
+            published(timely, "估值回执双时钟未通过时点核验")
+            metadata = fs.section_metadata(receipts)
             fs.write(path, {**data, "receipts": refs, "source": "tushare_pro:daily_basic",
-                            "known_at": fs.section_metadata(receipts)["captured_at"], **fs.section_metadata(receipts)})
-        return data, refs, receipts
+                            "known_at": metadata["captured_at"], **metadata})
+        return "stored" if timely else "unqualified"
 
 
 def by_code(rows, day=None):
@@ -395,6 +399,42 @@ def fund_dates(rows, code, previous, day):
     return indexed
 
 
+def stage_next(c, day, following, members, opened, status):
+    before = c.requests
+    if datetime.now(fs.CN) > fs.instant(following, 15):
+        status.update(factor_staging="expired", factor_staging_state="expired", factor_http_requests=0)
+        return
+    try:
+        state = c.stage(day, members, opened, following)
+        status.update(factor_staging=state, factor_staging_state=state)
+    except Pending as exc:
+        status.update(factor_staging=str(exc), factor_staging_state="pending_upstream_publication")
+    except Exception as exc:
+        status.update(factor_staging=collection_error(exc, c.client)["reason"], factor_staging_state="failed")
+    status["factor_http_requests"] = c.requests - before
+
+
+def stage_packet(c, day, status):
+    path = c.out / "daypacks" / day / "session.json"
+    packet, parts, _ = fs.read_packet(path, c.out)
+    need(packet["day"] == day, "估值暂存日期与日包不符")
+    _, following, _, _ = fs.calendar_cursor(day, parts["calendar"]["sessions"])
+    members = set(parts["membership"]["codes"])
+    opened = {code for code, row in parts["stocks_opening"]["rows"].items() if row["status"] == "open"}
+    stage_next(c, day, following, members, opened, status)
+    return packet
+
+
+def decision_valuation(c, previous, required, no_row):
+    factors, refs, receipts = c.valuation(previous)
+    # A month boundary can introduce members outside the prior packet's coverage check.
+    if required - factors["rows"].keys() - no_row.keys() and (c.out / "factor_staging" / f"{previous}.json").is_file():
+        factors, refs, receipts = c.valuation(previous, use_staged=False)
+    published(required <= factors["rows"].keys() | no_row.keys(), "上一交易日估值尚未覆盖开市成分")
+    factors["no_row"] = {code: reason for code, reason in no_row.items() if code not in factors["rows"]}
+    return factors, refs, receipts
+
+
 def collect(c, day, status):
     path = c.out / "daypacks" / day / "session.json"
     original = fs.OUT / "daypacks" / day / "session.json"
@@ -402,19 +442,12 @@ def collect(c, day, status):
         packet, _, _ = fs.read_packet(original, fs.OUT)
         return dict(state="already_collected",packet=str(original),provenance_mode=packet["provenance_mode"])
     if path.exists():
-        packet, parts, _ = fs.read_packet(path, c.out)
-        members = set(parts["membership"]["codes"])
-        opened = {code for code,row in parts["stocks_opening"]["rows"].items() if row["status"]=="open"}
-        try:
-            c.stage(day,members,opened)
-            status["factor_staging"] = "stored"
-        except Pending as exc:
-            status["factor_staging"] = str(exc)
+        packet = stage_packet(c, day, status)
         return dict(state="already_collected", packet=str(path), provenance_mode=packet["provenance_mode"])
     calendar = trade_calendar(c, day)
     if day not in calendar:
         return dict(state="no_trading_session")
-    previous, _, observed, effective = fs.calendar_cursor(day, calendar)
+    previous, following, observed, effective = fs.calendar_cursor(day, calendar)
     if datetime.now(fs.CN) < fs.instant(day, 15):
         raise Pending("交易日尚未收盘")
     weights = c.get("index_weight", dict(index_code=fs.INDEX, start_date=compact(observed), end_date=compact(observed)), WEIGHT, day)
@@ -426,11 +459,8 @@ def collect(c, day, status):
     query = {"trade_date": compact(day)}
     prior_query = {"trade_date": compact(previous)}
     today = by_code(c.get("daily", query, DAILY_FIELDS, day, "today_daily"), day)
-    try:
-        c.stage(day, members, members)
-        status["factor_staging"] = "stored"
-    except Pending as exc:
-        status["factor_staging"] = str(exc)
+    if members <= today.keys():
+        stage_next(c, day, following, members, today.keys(), status)
     prev_bars = by_code(c.get("daily", prior_query, DAILY_FIELDS, day, "prior_daily"), previous)
     suspend = full_suspensions(c.get("suspend_d", query, APIS["suspend_d"], day, "today_suspend"))
     prior_suspend = full_suspensions(c.get("suspend_d", prior_query, APIS["suspend_d"], day, "prior_suspend"))
@@ -440,14 +470,10 @@ def collect(c, day, status):
     opening, closing = {}, {}
     need(not (targets & today.keys() & suspend), "股票日线与全日停牌标记冲突")
     published(members <= today.keys() | suspend, "股票日线和显式全日停牌尚未覆盖全部成分")
+    if "factor_staging" not in status:
+        stage_next(c, day, following, members, today.keys(), status)
     delisted = {code:delisting(c,code,day,previous) for code in sorted(targets-today.keys()-suspend)}
     published(targets-delisted.keys() <= limits.keys(), "股票涨跌停表尚未覆盖全部成分与持仓")
-    if status.get("factor_staging") != "stored" and members & suspend:
-        try:
-            c.stage(day, members, today.keys())
-            status["factor_staging"] = "stored"
-        except Pending as exc:
-            status["factor_staging"] = str(exc)
     for code in sorted(targets):
         row, lim = today.get(code), limits.get(code)
         require_price = delisted[code]["last_close"] if code in delisted else float(lim["pre_close"])
@@ -469,13 +495,14 @@ def collect(c, day, status):
              f"{code}: 新成分预热回包越界")
         seed[code] = dict(open_days=sorted({iso(r["trade_date"]) for r in age}),
                           factors={iso(r["trade_date"]): {k:r[k] for k in fs.FACTORS} for r in rows})
-    factors, factor_refs, factor_receipts = c.valuation(previous)
-    factors["no_row"] = {}
-    for code in members & today.keys() - factors["rows"].keys():
+    required = members & today.keys()
+    no_row = {}
+    for code in required:
         if code in prior_suspend:
-            factors["no_row"][code] = "previous_suspension"
+            no_row[code] = "previous_suspension"
         elif catalog.get(code, {}).get("list_date") == compact(day):
-            factors["no_row"][code] = "not_yet_listed"
+            no_row[code] = "not_yet_listed"
+    factors, factor_refs, factor_receipts = decision_valuation(c, previous, required, no_row)
     index = by_code(c.get("index_daily", {**query, "ts_code": fs.INDEX}, DAILY_FIELDS, day), day)
     need(index.keys() <= {fs.INDEX}, "沪深 300 指数回包代码冲突")
     published(index, "沪深 300 指数尚未发布")
@@ -568,7 +595,10 @@ def main():
     parser.add_argument("--date", default=datetime.now(fs.CN).date().isoformat())
     parser.add_argument("--export-phase3d-v1", type=Path)
     parser.add_argument("--profile",choices=("v5a","v7a","v5a-continuation"),default="v5a")
+    parser.add_argument("--stage-only", action="store_true", help="从已有 v7a 日包补采下一会话所需估值")
     args = parser.parse_args()
+    if args.stage_only and (args.profile != "v7a" or args.export_phase3d_v1):
+        parser.error("--stage-only 仅用于 v7a 估值暂存")
     out = day = client = c = exported = None
     status = {}
     code = 0
@@ -586,7 +616,14 @@ def main():
         client = TushareClient(fs.ROOT, offline=True)
         need(client.configured, "本地 Tushare 配置不可用")
         c = Collector(out, client, reuse_phase5a=args.profile!="v5a")
-        status.update(collect(c, day, status))
+        if args.stage_only:
+            stage_packet(c, day, status)
+            status["state"] = status["factor_staging_state"]
+            code = {"pending_upstream_publication": 10, "failed": 1}.get(status["state"], 0)
+            if code == 1:
+                status.update(error_type="ValuationStagingError", reason=status["factor_staging"])
+        else:
+            status.update(collect(c, day, status))
         if args.export_phase3d_v1:
             fs.require("packet" in status, "尚无可导出的完整日包")
             packet = Path(status["packet"])
@@ -600,9 +637,12 @@ def main():
         code = 1
     status.update(http_requests=c.requests if c else 0, updated_at=datetime.now(fs.CN).isoformat())
     if out is not None:
-        paths = [out / "last_collection_status.json"]
-        if day is not None:
-            paths.insert(0, out / "collection_status" / (day + ".json"))
+        if args.stage_only:
+            paths = [out / "valuation_status" / (day + ".json")] if day is not None else []
+        else:
+            paths = [out / "last_collection_status.json"]
+            if day is not None:
+                paths.insert(0, out / "collection_status" / (day + ".json"))
         try:
             for path in paths:
                 fs.write(path, status)

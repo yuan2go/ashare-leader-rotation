@@ -15,6 +15,7 @@ from research.v2.audit import now, write_json
 REQUEST = "sync_request.json"
 STATUS = "sync_status.json"
 LOCK = "sync_worker.lock"
+ENQUEUE_LOCK = "sync_enqueue.lock"
 POLL_SECONDS = 2
 RETRY_SECONDS = 30
 
@@ -23,21 +24,28 @@ def queue_dir(settings):
     directory = settings.shadow_dir / "paper"
     if directory.is_symlink() or directory.resolve() != directory.absolute():
         raise IntegrityError("Paper sync directory refuses linked paths")
-    for name in (REQUEST, STATUS, LOCK):
+    for name in (REQUEST, STATUS, LOCK, ENQUEUE_LOCK):
         path = directory / name
         if path.is_symlink() or (path.exists() and (not path.is_file() or path.stat().st_nlink != 1)):
             raise IntegrityError("Paper sync queue refuses linked paths")
     return directory
 
 
-def enqueue(settings, day):
+def enqueue(settings, day, *, only_if_missing=False):
     if settings.api_read_only:
         return {"state": "read_only", "market_http_requests": 0}
-    row = {"request_id": uuid4().hex, "day": date.fromisoformat(day).isoformat(), "requested_at": now()}
+    from backend.app.services.ops_service import lock
+
+    day = date.fromisoformat(day).isoformat()
     directory = queue_dir(settings)
     directory.mkdir(exist_ok=True)
+    request = directory / REQUEST
     # Sync walks missing sessions, so the latest request also covers earlier ones.
-    write_json(directory / REQUEST, row)
+    with lock(directory / ENQUEUE_LOCK, wait=True):
+        row = json.loads(request.read_bytes()) if request.is_file() else None
+        if row is None or row["day"] < day or (row["day"] == day and not only_if_missing):
+            row = {"request_id": uuid4().hex, "day": day, "requested_at": now()}
+            write_json(request, row)
     return row | {"state": "queued", "market_http_requests": 0}
 
 
