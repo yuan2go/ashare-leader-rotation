@@ -3,6 +3,9 @@
 from dataclasses import asdict
 from datetime import date
 import hashlib
+import json
+from pathlib import Path
+import runpy
 
 import numpy as np
 import pandas as pd
@@ -22,6 +25,7 @@ from alpha_lake.step1b_events import EventWindow, build_event_rows
 from alpha_lake.step1b_source import Archive, digest
 from alpha_lake.strategies import regime_breadth as regime
 from alpha_lake.strategies import track_b_staggered as track_b
+from alpha_lake.strategies import track_bc_blend as track_bc
 from alpha_lake.strategies import track_c_pead_orj as track_c
 
 
@@ -230,6 +234,88 @@ def test_c_orj_observed_at_close_and_no_second_disclosure_reentry():
         track_c.run(market, [illegal], "C2")
 
 
+def test_factor_court_uses_only_mature_five_session_labels_and_preserves_prefix():
+    short, extended = make_market(60), make_market(80)
+    results = [track_b.factor_court(market, list(track_b.rankings(market, "index_proxy")))
+               for market in (short, extended)]
+    before, after = results
+    mature = [row for row in after["daily"] if row["label_end"] <= short.sessions[-1]]
+    assert protocol.json_bytes(before["daily"]) == protocol.json_bytes(mature)
+    assert before["daily"][-1]["session"] == short.sessions[-7]
+    assert before["daily"][-1]["label_start"] == short.sessions[-6]
+    assert before["daily"][-1]["label_end"] == short.sessions[-1]
+    assert before["hac_lags"] == 4 and before["label_sessions"] == 5
+    assert set(before["summary"]) == {*track_b.FACTORS, track_b.COMPOSITE}
+    for stats in before["summary"].values():
+        assert stats["ic_sessions"] > 0 and np.isfinite(stats["hac_t"])
+        assert len(stats["annualized_quintile_excess"]) == 5
+    matrix = np.asarray(before["mean_rank_correlation"], dtype=float)
+    assert matrix.shape == (4, 4)
+    np.testing.assert_allclose(matrix, matrix.T)
+
+
+@pytest.mark.parametrize("scenario", ["primary", "stress"])
+def test_blend_caps_cash_funding_and_return_to_rotating_cohort(scenario):
+    market = make_market(46)
+    market.get_bar = lambda *_: Bar(10, 10, 1, limit_status="unbounded")
+    ranked = [pd.DataFrame({"rank": range(1, len(market.codes) + 1)}, index=market.codes) for _ in market.sessions]
+    codes = list(market.codes)
+    signals = [track_c.EventSignal(code, f"event:{code}", date(2021, 12, 31), day - 1, day, .05)
+               for code, day in zip([codes[0], *codes[20:24]], [9, 9, 10, 11, 12])]
+    tapes = {"C2": signals}
+    primary, tape = track_bc.run(market, ranked, tapes)
+    engine = primary if scenario == "primary" else track_bc.run(market, ranked, tapes, scenario="stress", rotations=tape)[0]
+    cash = engine.capital
+    for row in engine.ledger:
+        for fill in (f for f in engine.fills if f.session == row["session"]):
+            charges = fill.commission + fill.stamp_tax + fill.transfer_fee
+            cash += fill.gross + fill.proxy_settlement - charges if fill.side == "sell" else -fill.gross - charges
+        event = [p for p in row["positions"] if p["sleeve"] == track_bc.EVENT_SLEEVE]
+        assert len(event) <= 3 and sum(p["value"] for p in event) <= row["equity"] * D(".30")
+        assert all(p["value"] <= row["equity"] * D(".10") for p in event)
+        assert len({p["code"] for p in row["positions"]}) == len(row["positions"])
+        assert row["cash"] == cash >= 0
+        assert row["equity"] == cash + sum(p["value"] for p in row["positions"])
+    event_buys = [f for f in engine.fills if f.sleeve == track_bc.EVENT_SLEEVE and f.side == "buy"]
+    assert len(event_buys) == 3 and all(f.gross >= track_bc.MIN_NOTIONAL for f in event_buys)
+    assert event_buys[0].session == market.sessions[9 + engine.cost.delay]
+    assert any(f.signal_id.startswith("BC:fund:") for f in engine.fills)
+    returned = [flow for flow in engine.cash_transfers if flow["source"] == track_bc.EVENT_SLEEVE]
+    released = [f for f in engine.fills if f.sleeve == track_bc.EVENT_SLEEVE and f.side == "sell"]
+    assert [flow["session"] for flow in returned] == [f.session for f in released]
+    for flow in returned:
+        signal_at = market.sessions.index(flow["session"]) - 1 - engine.cost.delay
+        assert flow["destination"] == tape[signal_at].sleeve
+        assert flow["amount"] > 0
+    b, _ = track_b.run(market, ranked)
+    empty, _ = track_bc.run(market, ranked, {"C2": ()})
+    assert _execution_prefix(b, market.sessions[-1]) == _execution_prefix(empty, market.sessions[-1])
+
+
+def test_smoke_cli_generates_markdown_verdict(tmp_path, monkeypatch):
+    runner = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts" / "run_step2_research.py"))["main"]
+    market = make_market(47)
+    market.manifest = {"snapshot_id": "verified-test-fixture", "files": []}
+    monkeypatch.setitem(runner.__globals__, "read_market", lambda *args, **kwargs: market)
+    snapshot = tmp_path / "snapshot"
+    snapshot.mkdir()
+    out = tmp_path / "output"
+    args = ["--snapshot-dir", str(snapshot), "--output-dir", str(out), "--mode", "smoke", "--blend-events", "c1_c2"]
+    assert runner(args) == 0
+    markdown = (out / "report.md").read_text(encoding="utf-8")
+    report = json.loads((out / "report.json").read_bytes())
+    for section in ("# Step 2 策略裁决报告", "## 核心策略对比", "## 分自然年收益与最大回撤", "## Track B 单因子法庭",
+                    "### 截面平均秩相关", "## P0-3 广度四状态滚动验证", "留出 Top-3", "Track B+C 协同", "池等权基准"):
+        assert section in markdown
+    for scenario in ("primary", "stress"):
+        assert f"| Track B+C 协同 | {scenario} |" in markdown
+        assert f"| 池等权基准 | {scenario} |" in markdown
+        assert (out / f"track_bc_blend_{scenario}_ledger.json").is_file()
+    assert report["settings"]["blend_events"] == "c1_c2"
+    assert report["market_http_requests"] == 0
+    assert report["strategies"]["track_bc_blend"]["primary"]["annual"][0]["year"] == 2022
+
+
 def test_c1_abandons_limit_up_and_c2_spends_both_queue_sessions():
     code = "000001.SZ"
     market = make_market(50, {
@@ -282,6 +368,9 @@ def test_regime_purges_all_overlapping_labels_and_keeps_fixed_predictions():
     only_is = regime.evaluate(reference.loc[:date(2022, 12, 31)])
     assert only_is == full
     assert full["G_LL"] == pytest.approx(1 - full["log_loss_p1"] / full["log_loss_p0"])
+    for fold in full["folds"]:
+        assert fold["effective_n"] == sum(fold["state_counts"].values()) == fold["validation"]
+        assert fold["G_LL"] == pytest.approx(1 - fold["log_loss_p1"] / fold["log_loss_p0"])
     oos, = regime.expanding_splits(data, oos=True)
     assert oos[1]["label_session"].max() < pd.Timestamp(2023, 1, 1) <= oos[2]["session"].min()
 

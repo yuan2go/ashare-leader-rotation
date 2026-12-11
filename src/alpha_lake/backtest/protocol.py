@@ -154,37 +154,71 @@ def top_three(engine):
     return codes, (float(sum(amount for amount, _ in positive[:3]) / denominator) if denominator else None)
 
 
+def annual_breakdown(sessions, equity, initial):
+    rows = []
+    first = 0
+    for last in range(1, len(sessions) + 1):
+        if last < len(sessions) and sessions[last].year == sessions[first].year:
+            continue
+        base = initial if first == 0 else equity[first - 1]
+        period = np.r_[base, equity[first:last]]
+        rows.append({"year": sessions[first].year, "sessions": last - first, "return": float(period[-1] / base - 1),
+                     "max_drawdown": float((period / np.maximum.accumulate(period) - 1).min())})
+        first = last
+    return rows
+
+
+def _equity_metrics(sessions, equity, initial, drawdown):
+    returns = equity / np.r_[initial, equity[:-1]] - 1
+    years = (sessions[-1] - sessions[0]).days / 365.25
+    cagr = (equity[-1] / initial) ** (1 / years) - 1 if years else None
+    vol = float(returns.std(ddof=1)) if len(returns) > 1 else 0
+    return {"sessions": len(returns), "first_session": sessions[0], "last_session": sessions[-1], "cagr": cagr,
+            "annualized_volatility": vol * np.sqrt(SESSIONS_PER_YEAR),
+            "sharpe": float(returns.mean() / vol * np.sqrt(SESSIONS_PER_YEAR)) if vol else None,
+            "max_drawdown": drawdown, "calmar": cagr / abs(drawdown) if drawdown and cagr is not None else None,
+            "end_equity": equity[-1], "annual": annual_breakdown(sessions, equity, initial)}, returns
+
+
+def benchmark_performance(sessions, reference, traded_fraction, capital):
+    initial = float(capital)
+    equity = initial * np.cumprod(1 + np.asarray(reference, dtype=float))
+    values = np.r_[initial, equity]
+    drawdown = float((values / np.maximum.accumulate(values) - 1).min())
+    summary, _ = _equity_metrics(sessions, equity, initial, drawdown)
+    # The final close values the portfolio. Its next-session rebalance is outside the window.
+    traded = float(equity[:-1] @ np.asarray(traded_fraction, dtype=float)[:-1])
+    summary.update({"excess_cagr": 0.0 if summary["cagr"] is not None else None,
+                    "annualized_oneway_turnover": traded / (2 * equity.mean()) * SESSIONS_PER_YEAR / len(equity),
+                    "fees_to_traded_notional": 0.0 if traded else None, "costs_to_average_equity": 0.0})
+    return summary
+
+
 def performance(engine, reference):
     equity = np.array([float(row["equity"]) for row in engine.ledger])
     initial = float(engine.capital)
-    returns = equity / np.r_[initial, equity[:-1]] - 1
+    drawdown = float(min(row["drawdown"] for row in engine.ledger))
+    summary, returns = _equity_metrics(engine.sessions, equity, initial, drawdown)
     reference = np.asarray(reference, dtype=float)
     if reference.shape != returns.shape or not np.isfinite(reference).all():
         raise ValueError("The benchmark must align to every ledger session")
     years = (engine.sessions[-1] - engine.sessions[0]).days / 365.25
-    cagr = (equity[-1] / initial) ** (1 / years) - 1 if years else None
     benchmark_cagr = np.prod(1 + reference) ** (1 / years) - 1 if years else None
-    drawdown = float(min(row["drawdown"] for row in engine.ledger))
-    vol = float(returns.std(ddof=1)) if len(returns) > 1 else 0
     active = returns - reference
     tracking = float(active.std(ddof=1)) if len(active) > 1 else 0
     gross = float(sum(fill.gross for fill in engine.fills))
     charges = float(sum(fill.commission + fill.transfer_fee + fill.stamp_tax for fill in engine.fills))
     slippage = float(sum(fill.slippage for fill in engine.fills))
     codes, concentration = top_three(engine)
-    return {
-        "sessions": len(returns), "first_session": engine.sessions[0], "last_session": engine.sessions[-1],
-        "cagr": cagr, "annualized_volatility": vol * np.sqrt(SESSIONS_PER_YEAR),
-        "sharpe": float(returns.mean() / vol * np.sqrt(SESSIONS_PER_YEAR)) if vol else None,
-        "max_drawdown": drawdown, "calmar": cagr / abs(drawdown) if drawdown and cagr is not None else None,
+    return {**summary,
         "annualized_oneway_turnover": gross / (2 * equity.mean()) * SESSIONS_PER_YEAR / len(returns),
         "gross_traded_yuan": gross, "fees_yuan": charges, "slippage_yuan": slippage,
         "fees_to_traded_notional": charges / gross if gross else None,
         "slippage_to_traded_notional": slippage / gross if gross else None,
         "costs_to_average_equity": (charges + slippage) / equity.mean(),
-        "benchmark_cagr": benchmark_cagr, "excess_cagr": cagr - benchmark_cagr if years else None,
+        "benchmark_cagr": benchmark_cagr, "excess_cagr": summary["cagr"] - benchmark_cagr if years else None,
         "information_ratio": float(active.mean() / tracking * np.sqrt(SESSIONS_PER_YEAR)) if tracking else None,
         "top3_positive_contributors": codes, "top3_share_of_positive_contribution": concentration,
-        "end_equity": equity[-1], "fills": len(engine.fills),
+        "fills": len(engine.fills),
         "max_open_slots": max(len(row["positions"]) for row in engine.ledger),
     }, active

@@ -7,11 +7,14 @@ import numpy as np
 import pandas as pd
 
 from ..backtest.engine import Engine
+from ..backtest.protocol import SESSIONS_PER_YEAR
 
 FACTORS = ("REV_5D", "INTRADAY_OVERNIGHT_10D", "PV_CORR_20D", "LOW_IVOL_20D")
 SLEEVES = tuple(f"Cohort {i}" for i in range(5))
 SLOTS = 4
 BUFFER_RANK = 40
+COMPOSITE = "EQUAL_WEIGHT"
+LABEL_SESSIONS = 5
 
 
 @dataclass(frozen=True)
@@ -65,18 +68,42 @@ def rankings(market, universe, min_amount=30_000_000):
         yield cross
 
 
-def _rotate(engine, rotation):
+def rotation_id(engine, rotation):
+    return f"B:{engine.sessions[rotation.signal_at]}:{rotation.sleeve}"
+
+
+def rotation_exits(engine, rotation):
+    held = engine.positions[rotation.sleeve]
+    for code in sorted(held.keys() - set(rotation.targets)):
+        engine.exit(rotation.sleeve, code, rotation_id(engine, rotation))
+
+
+def rotation_entries(engine, rotation, *, blocked=()):
     sleeve, targets = rotation.sleeve, rotation.targets
     held = engine.positions[sleeve]
-    signal_id = f"B:{engine.sessions[rotation.signal_at]}:{sleeve}"
-    for code in sorted(held.keys() - set(targets)):
-        engine.exit(sleeve, code, signal_id)
     budget = engine.equity(sleeve) / SLOTS
     for code in targets:
         if len(held) == SLOTS:
             break
-        if code not in held:
-            engine.buy(sleeve, code, budget, signal_id)
+        if code not in held and code not in blocked:
+            engine.buy(sleeve, code, budget, rotation_id(engine, rotation))
+
+
+def select_rotation(engine, table, offset, excluded):
+    sleeve = SLEEVES[offset % len(SLEEVES)]
+    ranks = table["rank"].dropna().drop(index=list(excluded), errors="ignore")
+    if excluded:
+        ranks = pd.Series(np.arange(1, len(ranks) + 1), index=ranks.index)
+    held = engine.positions[sleeve]
+    other_codes = set().union(*(positions for name, positions in engine.positions.items() if name != sleeve))
+    targets = [code for code in ranks.index if code in held and ranks[code] <= BUFFER_RANK
+               and (sleeve, code) not in engine.pending_exits]
+    for code in ranks.index:
+        if len(targets) == SLOTS:
+            break
+        if code not in targets and code not in other_codes and code not in held:
+            targets.append(code)
+    return Rotation(offset, sleeve, tuple(targets))
 
 
 def run(market, ranked, *, start=0, capital=450_000, scenario="primary",
@@ -94,51 +121,76 @@ def run(market, ranked, *, start=0, capital=450_000, scenario="primary",
     for offset, table in enumerate(ranked[start:]):
         engine.start(offset)
         for intent in queue.pop(offset, ()):
-            _rotate(engine, intent)
+            rotation_exits(engine, intent)
+            rotation_entries(engine, intent)
         engine.close()
-        if not original:
-            continue
-        sleeve = SLEEVES[offset % len(SLEEVES)]
-        ranks = table["rank"].dropna().drop(index=list(excluded), errors="ignore")
-        if excluded:
-            ranks = pd.Series(np.arange(1, len(ranks) + 1), index=ranks.index)
-        held = engine.positions[sleeve]
-        other_codes = set().union(*(positions for name, positions in engine.positions.items() if name != sleeve))
-        targets = [
-            code for code in ranks.index if code in held and ranks[code] <= BUFFER_RANK
-            and (sleeve, code) not in engine.pending_exits
-        ]
-        for code in ranks.index:
-            if len(targets) == SLOTS:
-                break
-            if code not in targets and code not in other_codes and code not in held:
-                targets.append(code)
-        intent = Rotation(offset, sleeve, tuple(targets))
-        tape.append(intent)
-        queue[offset + 1].append(intent)
+        if original:
+            intent = select_rotation(engine, table, offset, excluded)
+            tape.append(intent)
+            queue[offset + 1].append(intent)
     return engine, tape
 
 
+def _ic_summary(rows):
+    ic = np.array([np.nan if row["rank_ic"] is None else row["rank_ic"] for row in rows])
+    known = np.isfinite(ic)
+    n = int(known.sum())
+    mean = float(ic[known].mean()) if n else None
+    sigma = float(ic[known].std(ddof=1)) if n > 1 else None
+    t_stat = None
+    if sigma:
+        # Missing dates stay in their original positions in the lag products.
+        residuals = np.where(known, ic - mean, 0)
+        lags = LABEL_SESSIONS - 1
+        variance = residuals @ residuals
+        for lag in range(1, lags + 1):
+            variance += 2 * (1 - lag / (lags + 1)) * (residuals[lag:] @ residuals[:-lag])
+        if variance > 0:
+            t_stat = float(mean * n / np.sqrt(variance))
+    daily_excess = [row["quintile_excess"] for row in rows if row["quintile_count"][0]]
+    annual = (np.mean(daily_excess, axis=0) * SESSIONS_PER_YEAR / LABEL_SESSIONS).tolist() if daily_excess else None
+    return {"ic_sessions": n, "mean_rank_ic": mean, "icir": mean / sigma if sigma else None,
+            "hac_t": t_stat, "quintile_sessions": len(daily_excess), "annualized_quintile_excess": annual,
+            "monotonic_steps": int((np.diff(annual) > 0).sum()) if annual is not None else None}
+
+
 def factor_court(market, ranked, start=0):
-    """Compare raw signals with next-open to following-open returns, within the run window."""
-    opens = market.adjusted("open")
-    future = opens.shift(-2) / opens.shift(-1) - 1
-    rows = []
-    for offset in range(start, len(ranked)):
+    """Score close signals using five-session next-open to exit-open labels."""
+    opens = market.adjusted("open").mask(market.panel("is_suspended").eq(True))
+    opens = opens.where(np.isfinite(opens) & opens.gt(0))
+    exit_offset = 1 + LABEL_SESSIONS
+    future = (opens.shift(-exit_offset) / opens.shift(-1) - 1).replace([np.inf, -np.inf], np.nan)
+    rows, correlations = [], []
+    by_factor = {name: [] for name in (*FACTORS, COMPOSITE)}
+    for offset in range(start, len(ranked) - exit_offset):
         table = ranked[offset]
         realized = future.iloc[offset].reindex(table.index)
-        for name in FACTORS:
-            sample = pd.DataFrame({"factor": table[name], "forward": realized}).dropna()
-            ic, means, counts = None, [None] * 5, [0] * 5
-            if len(sample) >= 5:
+        scores = table.loc[:, list(FACTORS)].copy()
+        scores[COMPOSITE] = table["score"]
+        correlations.append(scores.loc[:, list(FACTORS)].corr(method="spearman", min_periods=5).to_numpy())
+        for name, daily in by_factor.items():
+            sample = pd.DataFrame({"factor": scores[name], "forward": realized}).dropna()
+            ic, means, excess, counts = None, [None] * 5, [None] * 5, [0] * 5
+            if len(sample) >= 5 and sample["factor"].nunique() > 1:
                 left, right = sample["factor"].rank(), sample["forward"].rank()
-                if left.nunique() > 1 and right.nunique() > 1:
+                if right.nunique() > 1:
                     ic = float(left.corr(right))
                 ordered = sample.sort_index().sort_values("factor", kind="stable")["forward"]
+                baseline = sample["forward"].mean()
                 for quintile, offsets in enumerate(np.array_split(np.arange(len(ordered)), 5)):
                     values = ordered.iloc[offsets]
                     means[quintile], counts[quintile] = float(values.mean()), len(values)
-            rows.append({"session": market.sessions[offset], "factor": name, "eligible": len(table),
-                         "realized": len(sample), "rank_ic": ic, "quintile_return": means,
-                         "quintile_count": counts})
-    return rows
+                    excess[quintile] = float(values.mean() - baseline)
+            row = {"session": market.sessions[offset], "label_start": market.sessions[offset + 1],
+                   "label_end": market.sessions[offset + exit_offset], "factor": name,
+                   "eligible": int(scores[name].notna().sum()), "realized": len(sample), "rank_ic": ic,
+                   "quintile_return": means, "quintile_excess": excess, "quintile_count": counts}
+            rows.append(row)
+            daily.append(row)
+    counts = np.isfinite(correlations).sum(axis=0) if correlations else np.zeros((len(FACTORS), len(FACTORS)), dtype=int)
+    total = np.nansum(correlations, axis=0) if correlations else np.zeros_like(counts)
+    matrix = [[float(total[i, j] / count) if count else None for j, count in enumerate(row)]
+              for i, row in enumerate(counts)]
+    return {"daily": rows, "summary": {name: _ic_summary(daily) for name, daily in by_factor.items()},
+            "label_sessions": LABEL_SESSIONS, "hac_lags": LABEL_SESSIONS - 1,
+            "correlation_factors": FACTORS, "mean_rank_correlation": matrix, "rank_correlation_sessions": counts.tolist()}

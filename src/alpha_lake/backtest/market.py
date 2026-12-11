@@ -138,12 +138,16 @@ def benchmark(market):
         members = market.index_pool.get(day, ())
         held_returns = returns.loc[stamp].reindex(held)
         # An unknown return keeps its equal-weight capital in cash.
-        daily = float(held_returns.fillna(0).mean()) if held else 0.0
+        valued = held_returns.fillna(0)
+        daily = float(valued.mean()) if held else 0.0
+        drifted = (1 + valued) / (len(held) * (1 + daily)) if held else valued
+        target = pd.Series(1 / len(members), index=members) if members else pd.Series(dtype=float)
+        traded = float(target.sub(drifted, fill_value=0).abs().sum())
         sample = tr20.loc[stamp].reindex(members)
         valid = sample.notna()
         denom = len(members)
         result.append({
-            "session": day, "return": daily, "return_denom": len(held),
+            "session": day, "return": daily, "rebalance_traded_fraction": traded, "return_denom": len(held),
             "return_valid": int(held_returns.notna().sum()),
             "return_stale_marks": int((close.loc[stamp].reindex(held).isna() & held_returns.notna()).sum()),
             "breadth": float((sample[valid] > 0).mean()) if valid.any() else np.nan,

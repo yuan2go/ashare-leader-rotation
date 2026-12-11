@@ -11,9 +11,11 @@ import numpy as np
 
 from alpha_lake.backtest import protocol as p
 from alpha_lake.backtest.market import benchmark, read_market
+from alpha_lake.backtest.verdict import render_markdown
 from alpha_lake.catalog import verify_snapshot_manifest
 from alpha_lake.strategies import regime_breadth as regime
 from alpha_lake.strategies import track_b_staggered as track_b
+from alpha_lake.strategies import track_bc_blend as track_bc
 from alpha_lake.strategies import track_c_pead_orj as track_c
 
 
@@ -21,15 +23,16 @@ def parse_args(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--snapshot-dir", type=Path, required=True)
     cli.add_argument("--output-dir", type=Path)
-    cli.add_argument("--strategy", choices=("track_b", "track_c", "regime_p03", "all"), default="all")
+    cli.add_argument("--strategy", choices=("track_b", "track_c", "track_bc_blend", "regime_p03", "all"), default="all")
     cli.add_argument("--mode", choices=("is-only", "smoke"), default="is-only")
     cli.add_argument("--universe", choices=("index_proxy", "rule_pool"), default="index_proxy")
     cli.add_argument("--capital", type=int, default=450_000)
     cli.add_argument("--min-amount", type=float, default=30_000_000, help="Track B minimum 20-session ADV in yuan")
     cli.add_argument("--hold-sessions", type=int, choices=(15, 20), default=15)
     cli.add_argument("--c2-volume-multiple", type=float, default=1.0)
+    cli.add_argument("--blend-events", choices=tuple(track_bc.EVENT_MODES), default="c2")
     cli.add_argument("--n-perm", type=int, default=999)
-    cli.add_argument("--family-size", type=int, default=4)
+    cli.add_argument("--family-size", type=int, default=5)
     cli.add_argument("--is-lock", type=Path)
     cli.add_argument("--run-oos", action="store_true")
     args = cli.parse_args(argv)
@@ -39,7 +42,7 @@ def parse_args(argv=None):
         cli.error("Require positive capital and finite nonnegative --min-amount")
     if not math.isfinite(args.c2_volume_multiple) or args.c2_volume_multiple < 1:
         cli.error("--c2-volume-multiple must be finite and at least 1")
-    tests = {"all": 4, "track_c": 2, "track_b": 1, "regime_p03": 1}[args.strategy]
+    tests = {"all": 5, "track_c": 2, "track_b": 1, "track_bc_blend": 1, "regime_p03": 1}[args.strategy]
     if args.family_size < tests:
         cli.error("--family-size must include every selected comparison")
     try:
@@ -84,7 +87,7 @@ def main(argv=None):
     args = parse_args(argv)
     settings = {name: getattr(args, name) for name in (
         "strategy", "universe", "capital", "min_amount", "hold_sessions",
-        "c2_volume_multiple", "n_perm", "family_size",
+        "c2_volume_multiple", "blend_events", "n_perm", "family_size",
     )}
     output = (args.output_dir or Path("step2-output") / datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")).resolve()
     snapshot = args.snapshot_dir.resolve(strict=True)
@@ -100,8 +103,8 @@ def main(argv=None):
         verified = verify_snapshot_manifest(snapshot, through=p.IS_END)
         p.start_oos(lock, settings, p.input_identity(verified), state_dir)
         through = None
-    market = read_market(snapshot, through=through, universe=args.universe,
-                         include_events=args.strategy in {"all", "track_c"})
+    needs_events = args.strategy in {"all", "track_c", "track_bc_blend"}
+    market = read_market(snapshot, through=through, universe=args.universe, include_events=needs_events)
     start = next((i for i, day in enumerate(market.sessions)
                   if day >= (p.OOS_START if args.run_oos else p.IS_START)), len(market.sessions))
     if len(market.sessions) == start:
@@ -122,6 +125,8 @@ def main(argv=None):
         "first_session": market.sessions[start], "last_session": market.sessions[-1],
         "sessions": len(reference), "complete_is_coverage": is_complete,
         "market_http_requests": 0, "benchmark": "csi500_1000_monthly_lagged_proxy_equal_weight",
+        "benchmark_performance": p.benchmark_performance(
+            market.sessions[start:], reference, base["rebalance_traded_fraction"].to_numpy()[start:], args.capital),
         "significance_evaluated": n_perm is not None,
         "last_session_valuation": "mark_to_market_without_forced_liquidation",
         "corporate_action_accounting": "adj_factor_total_return_proxy",
@@ -136,11 +141,14 @@ def main(argv=None):
         "index_pool_rows": sum(map(len, market.index_pool.values())),
         "selected_pool_rows": sum(map(len, pool.values())), "loaded_bar_rows": len(market.rows),
     })
-    if args.strategy in {"all", "track_b"}:
+    if args.strategy in {"all", "track_b", "track_bc_blend"}:
         ranked = list(track_b.rankings(market, args.universe, args.min_amount))
-        write(output, "factor_court.json", track_b.factor_court(market, ranked, start))
+        court = track_b.factor_court(market, ranked, start)
+        write(output, "factor_court.json", court.pop("daily"))
+        report["factor_court"] = court
         report["coverage"]["track_b_ranked_sessions"] = sum(int(table["rank"].notna().any()) for table in ranked[start:])
 
+    if args.strategy in {"all", "track_b"}:
         def b_runs(excluded):
             primary, tape = track_b.run(market, ranked, start=start, capital=args.capital, excluded=excluded)
             stress, _ = track_b.run(market, ranked, start=start, capital=args.capital, scenario="stress", rotations=tape)
@@ -152,13 +160,15 @@ def main(argv=None):
             return primary, stress
 
         strategies["track_b"], raw["track_b"] = _track_report(output, "track_b", b_runs, reference, n_perm)
-    if args.strategy in {"all", "track_c"}:
+    if needs_events:
         tapes, event_audit = track_c.signals(market, args.universe, volume_multiple=args.c2_volume_multiple)
         report["coverage"]["track_c"] = {"loaded_events": len(market.events), **event_audit}
         for track, tape in tapes.items():
             name = f"track_{track.lower()}"
             write(output, f"{name}_signals.json", track_c.signal_audit(tape, market.sessions, start))
             report["coverage"]["track_c"][f"{track}_signals"] = sum(signal.reaction >= start for signal in tape)
+            if args.strategy == "track_bc_blend":
+                continue
 
             def c_runs(excluded):
                 return tuple(track_c.run(
@@ -167,6 +177,22 @@ def main(argv=None):
                 ) for scenario in ("primary", "stress"))
 
             strategies[name], raw[name] = _track_report(output, name, c_runs, reference, n_perm)
+    if args.strategy in {"all", "track_bc_blend"}:
+        def bc_runs(excluded):
+            common = {"start": start, "capital": args.capital, "hold_sessions": args.hold_sessions,
+                      "event_mode": args.blend_events, "excluded": excluded}
+            primary, tape = track_bc.run(market, ranked, tapes, **common)
+            stress, _ = track_bc.run(market, ranked, tapes, scenario="stress", rotations=tape, **common)
+            if not excluded:
+                write(output, "track_bc_blend_signals.json", [
+                    {**asdict(intent), "signal_session": primary.sessions[intent.signal_at]} for intent in tape
+                ])
+                report["coverage"]["track_bc_blend"] = {engine.scenario: track_bc.event_summary(engine)
+                                                         for engine in (primary, stress)}
+            return primary, stress
+
+        name = "track_bc_blend"
+        strategies[name], raw[name] = _track_report(output, name, bc_runs, reference, n_perm)
     if args.strategy in {"all", "regime_p03"}:
         result = regime.evaluate(base, oos=args.run_oos)
         strategies["regime_p03"] = {key: value for key, value in result.items() if key != "predictions"}
@@ -178,6 +204,8 @@ def main(argv=None):
         ) if n_perm and predictions else None)
     report["permutation"]["holm_p"] = p.holm(raw, args.family_size)
     report_sha = write(output, "report.json", report)
+    with (output / "report.md").open("x", encoding="utf-8", newline="\n") as file:
+        file.write(render_markdown(report))
     if args.mode == "is-only" and not args.run_oos and is_complete:
         p.publish_lock(output / "is_lock.json", settings, p.input_identity(market.manifest), report_sha)
     print(p.json_bytes({"report": str(output / "report.json"), **report}).decode("utf-8"), end="")

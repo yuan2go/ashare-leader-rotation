@@ -9,6 +9,7 @@ from ..backtest.engine import Engine
 from ..pit_rules import classify_slice_limit_state
 
 SLOTS = 10
+RETRYABLE_ENTRY = frozenset({"suspended", "missing_bar", "missing_limit", "missing_open_or_factor"})
 
 
 @dataclass(frozen=True)
@@ -143,6 +144,24 @@ def signals(market, universe, *, volume_multiple=1.0):
     return result, dict(audit)
 
 
+def planned_entries(tape, track, start, delay, excluded):
+    for signal in tape:
+        if signal.entry != signal.reaction + (track == "C2"):
+            raise ValueError("Entry date conflicts with the event information clock")
+        if signal.reaction >= start and signal.code not in excluded:
+            yield signal.entry + delay - start, signal
+
+
+def expire_positions(engine, sleeve, hold_sessions, label):
+    for code, position in sorted(engine.positions[sleeve].items()):
+        if engine.offset - position.acquired >= hold_sessions and (sleeve, code) not in engine.pending_exits:
+            engine.exit(sleeve, code, f"{label}:expiry:{position.acquired}:{code}")
+
+
+def retryable_entry(status, track):
+    return status in RETRYABLE_ENTRY or (track == "C2" and status == "limit_up")
+
+
 def run(market, tape, track, *, start=0, capital=450_000, scenario="primary",
         hold_sessions=15, excluded=()):
     if hold_sessions not in {15, 20} or track not in {"C1", "C2"}:
@@ -151,17 +170,12 @@ def run(market, tape, track, *, start=0, capital=450_000, scenario="primary",
     sleeve = "portfolio"
     held = engine.positions[sleeve]
     arrivals = defaultdict(list)
-    for signal in tape:
-        if signal.entry != signal.reaction + (track == "C2"):
-            raise ValueError("Entry date conflicts with the event information clock")
-        if signal.reaction >= start and signal.code not in excluded:
-            arrivals[signal.entry + engine.cost.delay - start].append(signal)
+    for order_day, signal in planned_entries(tape, track, start, engine.cost.delay, excluded):
+        arrivals[order_day].append(signal)
     pending = []
     for i in range(len(engine.sessions)):
         engine.start(i)
-        for code, position in sorted(held.items()):
-            if i - position.acquired >= hold_sessions and (sleeve, code) not in engine.pending_exits:
-                engine.exit(sleeve, code, f"{track}:expiry:{position.acquired}:{code}")
+        expire_positions(engine, sleeve, hold_sessions, track)
         pending.extend(sorted(arrivals.get(i, ()), key=lambda x: (x.reaction, x.code, x.event_id)))
         carry = []
         for signal in pending:
@@ -175,10 +189,7 @@ def run(market, tape, track, *, start=0, capital=450_000, scenario="primary",
             ident = f"{track}:{signal.event_id}"
             status = engine.buy(sleeve, signal.code, engine.equity() / SLOTS, ident)
             # C1 abandons a limit-up entry. Other temporary blocks consume one session.
-            retryable = {"suspended", "missing_bar", "missing_limit", "missing_open_or_factor"}
-            if track == "C2":
-                retryable.add("limit_up")
-            if i < deadline and status in retryable:
+            if i < deadline and retryable_entry(status, track):
                 carry.append(signal)
         pending = carry
         engine.close()

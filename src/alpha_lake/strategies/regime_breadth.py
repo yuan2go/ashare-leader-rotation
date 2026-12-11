@@ -8,6 +8,7 @@ IS_VALIDATION_YEARS = (2019, 2020, 2021, 2022)
 BASE = ("M200_dist", "r_20", "r_60", "log_RV_20")
 EXTENDED = BASE + ("Bull", "Correction", "Bear", "Rebound", "delta_breadth_5")
 RIDGE = 1.0
+STATES = EXTENDED[len(BASE):-1]
 
 
 def design(reference):
@@ -86,7 +87,9 @@ def _predict(train, y, valid):
 def evaluate(reference, *, oos=False):
     folds, predictions = [], []
     for name, train, valid in expanding_splits(design(reference), oos=oos):
-        block = {"block": name, "train": len(train), "validation": len(valid), "scored": False}
+        block = {"block": name, "train": len(train), "validation": len(valid), "scored": False,
+                 "effective_n": 0, "G_LL": None, "log_loss_p0": None, "log_loss_p1": None,
+                 "state_counts": dict.fromkeys(STATES, 0), "breadth_valid_mean": None, "breadth_denom_mean": None}
         folds.append(block)
         if valid.empty or train["label"].nunique() < 2:
             continue
@@ -95,9 +98,16 @@ def evaluate(reference, *, oos=False):
         probs = [_predict(train[c].to_numpy(dtype=float), y, valid[c].to_numpy(dtype=float)) for c in cols]
         actual = valid["label"].to_numpy(dtype=bool)
         losses = [-np.log(np.clip(np.where(actual, p, 1 - p), 1e-15, 1)) for p in probs]
+        ll0, ll1 = (float(loss.mean()) for loss in losses)
+        source = reference.iloc[valid["offset"].to_numpy()]
+        for field in ("breadth_valid", "breadth_denom"):
+            if field in source and source[field].notna().any():
+                block[f"{field}_mean"] = float(source[field].mean())
         block.update({"scored": True, "train_last_label": train["label_session"].max().date(),
                       "validation_first": valid["session"].min().date(),
-                      "validation_last_label": valid["label_session"].max().date()})
+                      "validation_last_label": valid["label_session"].max().date(), "effective_n": len(valid),
+                      "G_LL": 1 - ll1 / ll0 if ll0 else None, "log_loss_p0": ll0, "log_loss_p1": ll1,
+                      "state_counts": {state: int(valid[state].sum()) for state in STATES}})
         for i, row in enumerate(valid.itertuples(index=False)):
             predictions.append({
                 "block": name, "session": row.session.date(), "label_session": row.label_session.date(),
