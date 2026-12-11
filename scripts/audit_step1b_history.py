@@ -30,6 +30,7 @@ DELIST_NOTICE = {
     "000748.SZ": "https://www.szse.cn/aboutus/trends/news/t20170118_518883.html",
     "000979.SZ": "https://disc.static.szse.cn/download/disc/disk01/finalpage/2018-12-28/c0f86b35-1ad0-4f00-af09-3e491ccd1164.PDF",
     "600270.SH": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20181225_4698811.shtml",
+    "000418.SZ": "https://static.cninfo.com.cn/finalpage/2019-06-19/1206364715.PDF",
 }
 
 
@@ -230,7 +231,9 @@ def _markdown(summaries, catalogs, refresh=None):
                 lines.append(f"- {label} 注册制 `{board}` 新股无板价 {count} 条。 "
                              f"{detail} [交易所规则]({IPO_NOTICE[board]})")
             if timed_halts:
-                lines.append(f"- {label} 按原始时间字段归类的有成交盘中临停 {timed_halts} 条。 {detail}")
+                lines.append(f"- {label} 按原始时间字段归类的有成交盘中临停 {timed_halts} 条。 {detail} "
+                             "[上交所停复牌制度](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20180806_10784917.shtml) · "
+                             "[深交所停牌制度](https://docs.static.szse.cn/www/disclosure/notice/general/W020180328432865528017.pdf#page=17)")
     if refresh:
         lines.extend(["", "## 早期快报重投影", "", "五个早期报告期均有单独的新版原始回执。"
                       "月度重投影对快报准入主键、可见性时钟和其余数据集做原样对账。",

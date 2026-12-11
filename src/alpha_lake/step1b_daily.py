@@ -433,6 +433,10 @@ def _registration_ipo_sessions(symbol: str, listed: date, calendar: tuple[date, 
 
 def _board_prices(row: dict) -> tuple[float | None, float | None]:
     up, down = number(row.get("up_limit")), number(row.get("down_limit"))
+    if (up, down) == (100_000, 0.01):
+        # The provider emits this exact pair on sessions without exchange price limits.
+        # The session still needs independent evidence to qualify as unbounded.
+        return None, None
     return (up, down) if up is not None and down is not None and 0 < down < up else (None, None)
 
 

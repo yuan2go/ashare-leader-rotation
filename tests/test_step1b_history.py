@@ -5,7 +5,7 @@ import pytest
 from alpha_lake.catalog import combine_snapshots, register_parquet_views
 from alpha_lake.config import Settings
 from alpha_lake.step1b import _publish_lake
-from alpha_lake.step1b_daily import _name_history
+from alpha_lake.step1b_daily import _board_prices, _name_history
 from alpha_lake.step1b_non_equity import NON_EQUITY_NAMES
 from alpha_lake.step1b_source import Archive, EvidenceError, chunk, digest
 
@@ -73,3 +73,9 @@ def test_bulk_names_quarantine_only_the_verified_non_equity_row(tmp_path, monkey
     other.save(request, status="ok", fields=fields, items=[[reference[field] for field in fields]])
     with pytest.raises(EvidenceError, match="Malformed A-share security code"):
         _name_history(other, {traded["ts_code"]}, [request])
+
+
+def test_exact_provider_no_board_pair_is_not_a_bounded_market_receipt():
+    assert _board_prices({"up_limit": 100_000.0, "down_limit": 0.01}) == (None, None)
+    assert _board_prices({"up_limit": 60.79, "down_limit": 40.53}) == (60.79, 40.53)
+    assert _board_prices({"up_limit": 10.0, "down_limit": 0.01}) == (10.0, 0.01)
