@@ -14,7 +14,7 @@ from alpha_lake.config import Settings
 from alpha_lake.step1b import _publish_lake
 from alpha_lake.step1b_backfill import PAUSED, run
 from alpha_lake.step1b_daily import CODE_CHANGES, _canonicalize_suspension_codes, code_change_candidates, suspension_conflict
-from alpha_lake.step1b_events import build_event_rows, quarterly_requests
+from alpha_lake.step1b_events import _normalize_values, build_event_rows, quarterly_requests
 from alpha_lake.step1b_source import Archive, EvidenceError, chunk, digest
 
 A, B, C = "000001.SZ", "000002.SZ", "000003.SZ"
@@ -93,7 +93,7 @@ def test_actual_disclosure_survives_later_schedule_revision(tmp_path):
     save(archive, roots[0])
     save(archive, roots[1])
     raw = {"ts_code": A, "ann_date": "20160120", "end_date": "20151231",
-           "pre_date": "20160617", "actual_date": "20160101", "modify_date": "20160617,20160802"}
+           "pre_date": "20160617", "actual_date": "20160101", "modify_date": "20160617,,20160802"}
     save(archive, roots[2], [
         raw, {**raw, "pre_date": "20160901"}, {**raw, "ts_code": B, "actual_date": None},
         {**raw, "ts_code": "A22045.BJ"},
@@ -106,6 +106,10 @@ def test_actual_disclosure_survives_later_schedule_revision(tmp_path):
     assert row["ann_date"] == row["actual_disclosure_date"] == date(2016, 1, 1)
     assert (row["first_tradable_session"], row["first_tradable_window"]) == (JAN, "09:30")
     assert row["scheduled_disclosure_date"] is None and row["disclosure_revision_date"] is None
+    assert row["raw_sha256"] in {digest(receipt_row) for receipt_row in archive.get(roots[2]).rows()}
+    assert _normalize_values("disclosure_date", {"modify_date": " , , "})["disclosure_revision_date"] is None
+    with pytest.raises(EvidenceError, match="malformed vendor date"):
+        _normalize_values("disclosure_date", {"modify_date": "20160217,unknown,20160802"})
 
 
 def _response(status=200):

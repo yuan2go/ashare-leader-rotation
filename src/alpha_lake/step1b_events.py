@@ -148,8 +148,12 @@ def _normalize_values(api: str, row: dict) -> dict:
             "summary": row.get("perf_summary"),
         }
     revisions = row.get("modify_date")
-    last_revision = (max(vendor_day(value.strip()) for value in revisions.split(","))
-                     if isinstance(revisions, str) and "," in revisions else optional_day(revisions))
+    if isinstance(revisions, str) and "," in revisions:
+        # Empty separators represent an absent revision, like an empty scalar date.
+        dates = (value.strip() for value in revisions.split(","))
+        last_revision = max((vendor_day(value) for value in dates if value), default=None)
+    else:
+        last_revision = optional_day(revisions)
     return {
         "scheduled_disclosure_date": optional_day(row.get("pre_date")),
         "actual_disclosure_date": optional_day(row.get("actual_date")),
