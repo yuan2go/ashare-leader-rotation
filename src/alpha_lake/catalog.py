@@ -264,6 +264,35 @@ def register_parquet_views(root: Path, connection: duckdb.DuckDBPyConnection | N
         try:
             for dataset, paths in sources.items():
                 connection.read_parquet(paths, hive_partitioning=False).create_view(dataset, replace=False)
+            if {"trading_sessions", "instruments_all", "daily_basic", "pit_st_status"} <= sources.keys():
+                connection.execute("""
+                    CREATE VIEW v_rule_mid_small_universe AS
+                    WITH calendar AS (
+                        SELECT trade_date, in_snapshot_window,
+                               lag(trade_date, 120) OVER (ORDER BY trade_date) AS listing_cutoff
+                        FROM trading_sessions
+                    ), previous_month AS (
+                        SELECT date_trunc('month', trade_date) + INTERVAL '1 month' AS use_month,
+                               max(trade_date) AS market_cap_date
+                        FROM trading_sessions GROUP BY 1
+                    ), ranked AS (
+                        SELECT b.trade_date AS market_cap_date, b.ts_code, b.total_mv,
+                               row_number() OVER (
+                                   PARTITION BY b.trade_date ORDER BY b.total_mv DESC, b.ts_code
+                               ) AS market_cap_rank
+                        FROM daily_basic b JOIN previous_month p ON p.market_cap_date = b.trade_date
+                        WHERE b.total_mv > 0 AND right(b.ts_code, 3) IN ('.SH', '.SZ')
+                    )
+                    SELECT c.trade_date, r.ts_code, r.market_cap_date, r.total_mv, r.market_cap_rank
+                    FROM calendar c
+                    JOIN previous_month p ON p.use_month = date_trunc('month', c.trade_date)
+                    JOIN ranked r ON r.market_cap_date = p.market_cap_date
+                    JOIN instruments_all i ON i.ts_code = r.ts_code AND i.list_date <= c.listing_cutoff
+                        AND (i.delist_date IS NULL OR i.delist_date >= c.trade_date)
+                    JOIN pit_st_status s ON s.ts_code = r.ts_code AND s.trade_date = c.trade_date
+                        AND NOT s.is_st AND NOT s.is_suspended_at_open
+                    WHERE c.in_snapshot_window AND r.market_cap_rank BETWEEN 301 AND 1800
+                """)
             connection.execute("COMMIT")
         except Exception:
             connection.execute("ROLLBACK")

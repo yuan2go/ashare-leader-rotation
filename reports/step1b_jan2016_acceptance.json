@@ -1,0 +1,162 @@
+{
+  "bootstrap_requests": 5,
+  "continuation_requests": 261,
+  "total_market_http_requests": 266,
+  "duplicate_requests": 0,
+  "requests_by_api": {
+    "adj_factor": 20,
+    "daily": 19,
+    "daily_basic": 21,
+    "disclosure_date": 64,
+    "express_vip": 37,
+    "forecast_vip": 5,
+    "index_weight": 4,
+    "namechange": 32,
+    "stk_limit": 18,
+    "stock_basic": 3,
+    "stock_st": 21,
+    "suspend_d": 20,
+    "trade_cal": 2
+  },
+  "batches": [
+    {
+      "batch": 0,
+      "requests": 5,
+      "max_requests": 35,
+      "by_api": {
+        "index_weight": 4,
+        "trade_cal": 1
+      }
+    },
+    {
+      "batch": 1,
+      "requests": 35,
+      "max_requests": 35,
+      "by_api": {
+        "adj_factor": 5,
+        "daily": 6,
+        "daily_basic": 6,
+        "namechange": 3,
+        "stk_limit": 4,
+        "stock_basic": 3,
+        "stock_st": 2,
+        "suspend_d": 5,
+        "trade_cal": 1
+      }
+    },
+    {
+      "batch": 2,
+      "requests": 35,
+      "max_requests": 35,
+      "by_api": {
+        "adj_factor": 5,
+        "daily": 4,
+        "daily_basic": 5,
+        "disclosure_date": 2,
+        "express_vip": 1,
+        "forecast_vip": 1,
+        "namechange": 1,
+        "stk_limit": 4,
+        "stock_st": 8,
+        "suspend_d": 4
+      }
+    },
+    {
+      "batch": 3,
+      "requests": 35,
+      "max_requests": 35,
+      "by_api": {
+        "adj_factor": 6,
+        "daily": 6,
+        "daily_basic": 5,
+        "stk_limit": 6,
+        "stock_st": 6,
+        "suspend_d": 6
+      }
+    },
+    {
+      "batch": 4,
+      "requests": 35,
+      "max_requests": 35,
+      "by_api": {
+        "adj_factor": 4,
+        "daily": 3,
+        "daily_basic": 5,
+        "disclosure_date": 9,
+        "stk_limit": 4,
+        "stock_st": 5,
+        "suspend_d": 5
+      }
+    },
+    {
+      "batch": 5,
+      "requests": 35,
+      "max_requests": 35,
+      "by_api": {
+        "disclosure_date": 31,
+        "express_vip": 2,
+        "forecast_vip": 2
+      }
+    },
+    {
+      "batch": 6,
+      "requests": 35,
+      "max_requests": 35,
+      "by_api": {
+        "disclosure_date": 22,
+        "express_vip": 2,
+        "forecast_vip": 2,
+        "namechange": 9
+      }
+    },
+    {
+      "batch": 7,
+      "requests": 17,
+      "max_requests": 35,
+      "by_api": {
+        "namechange": 17
+      }
+    },
+    {
+      "batch": 8,
+      "requests": 4,
+      "max_requests": 35,
+      "by_api": {
+        "express_vip": 2,
+        "namechange": 2
+      }
+    },
+    {
+      "batch": 9,
+      "requests": 30,
+      "max_requests": 35,
+      "by_api": {
+        "express_vip": 30
+      }
+    }
+  ],
+  "acceptance_report": "step1b_acceptance_2016-01-01_2016-01-31.json",
+  "snapshot_id": "f0acc856b8ff7d60a2890d5aa277e9a161d4731c671325bc6858f1c4d8101ca4",
+  "parquet_files": 21,
+  "code_change_counts": {
+    "000022.SZ": 20,
+    "000043.SZ": 20,
+    "300114.SZ": 20
+  },
+  "offline_verification": {
+    "pytest_passed": 46,
+    "pytest_exit_code": 0,
+    "acceptance_exit_code": 0,
+    "market_http_requests": 0,
+    "duckdb": {
+      "dual_index_sessions": 20,
+      "delisted_instruments": 340,
+      "sh_sz_active_bars": 51078,
+      "sh_sz_bounded_bars": 51078,
+      "duplicate_primary_keys": 0,
+      "manifest_verified": true,
+      "rule_universe_rows": 28855,
+      "rule_universe_sessions": 20
+    }
+  }
+}

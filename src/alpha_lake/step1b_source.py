@@ -19,9 +19,10 @@ CODE = re.compile(r"[0-9]{6}\.(?:SH|SZ|BJ)")
 DIAGNOSTIC_YEAR = 2016
 DAILY_APIS = ("daily", "adj_factor", "daily_basic", "stk_limit", "suspend_d")
 # Only documented row ceilings. A below-cap response still needs scope reconciliation.
-CAPS = {"stock_basic": 6000, "daily": 6000, "daily_basic": 6000, "stk_limit": 5800, "suspend_d": 5000,
+CAPS = {"stock_st": 1000, "stock_basic": 6000, "daily": 6000, "daily_basic": 6000, "stk_limit": 5800, "suspend_d": 5000,
         "forecast": 3500, "forecast_vip": 3500, "disclosure_date": 6000, "report_rc": 3000}
 FIELDS = {
+    "stock_st": "ts_code,trade_date,name,type,type_name",
     "stock_basic": "ts_code,symbol,name,exchange,market,list_status,list_date,delist_date",
     "index_weight": "index_code,con_code,trade_date,weight",
     "trade_cal": "exchange,cal_date,is_open",
@@ -226,17 +227,22 @@ def fetch_chunks(
     attempted = set()
     try:
         while probe.request_count < budget and not probe.stop_reason:
-            item = next((part for part in plan() if part.key not in attempted and archive.get(part) is None), None)
-            if item is None:
+            previous_count = probe.request_count
+            for item in plan():
+                if probe.request_count >= budget or probe.stop_reason:
+                    break
+                if item.key in attempted or archive.get(item) is not None:
+                    continue
+                attempted.add(item.key)
+                result = probe.call("step1b", item.api, dict(item.args), item.fields)
+                if result.record["status"] in {"ok", "empty", "permission_denied"}:
+                    try:
+                        archive.save(item, status=result.record["status"], fields=result.fields, items=result.rows,
+                                     provider_has_more=result.record.get("provider_has_more", False))
+                    except (EvidenceError, OSError, ValueError):
+                        probe.stop_reason = "raw_archive_rejected"
+            if previous_count == probe.request_count:
                 break
-            attempted.add(item.key)
-            result = probe.call("step1b", item.api, dict(item.args), item.fields)
-            if result.record["status"] in {"ok", "empty", "permission_denied"}:
-                try:
-                    archive.save(item, status=result.record["status"], fields=result.fields, items=result.rows,
-                                 provider_has_more=result.record.get("provider_has_more", False))
-                except (EvidenceError, OSError, ValueError):
-                    probe.stop_reason = "raw_archive_rejected"
     finally:
         if session is None and probe.session is not None:
             probe.session.close()

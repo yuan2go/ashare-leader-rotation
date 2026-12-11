@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from typing import Iterable
 
 from .pit_rules import map_event_tradable_clock
-from .step1b_daily import member_codes
+from .step1b_daily import CODE_CHANGES, historical_code, member_codes
 from .step1b_source import Archive, Chunk, EvidenceError, chunk, code_of, compact, days, digest, number, optional_day, vendor_day
 
 EVENT_APIS = ("forecast", "express", "disclosure_date")
@@ -21,6 +21,7 @@ class EventWindow:
     end: date
     symbol: str | None = None
     disclosure_filter: str = "actual_date"
+    exact_announcement_date: bool = False
 
     @property
     def request(self) -> Chunk:
@@ -29,7 +30,8 @@ class EventWindow:
             if self.symbol is not None:
                 params["ts_code"] = self.symbol
             return chunk(self.api, **params)
-        params = {"start_date": compact(self.start), "end_date": compact(self.end)}
+        params = ({"ann_date": compact(self.start)} if self.exact_announcement_date
+                  else {"start_date": compact(self.start), "end_date": compact(self.end)})
         if self.symbol is not None:
             params["ts_code"] = self.symbol
         return chunk(self.api + "_vip" if self.symbol is None else self.api, **params)
@@ -62,13 +64,36 @@ def event_requests(
         elif (reply is not None and window.symbol is None and symbols
               and (reply.truncated or (reply.status == "permission_denied" and window.api != "disclosure_date"))):
             for symbol in sorted(symbols):
-                visit(EventWindow(window.api, window.start, window.end, symbol, window.disclosure_filter))
+                visit(EventWindow(window.api, window.start, window.end, symbol, window.disclosure_filter,
+                                  window.exact_announcement_date))
         else:
             leaves.append(window)
 
-    for window in _roots(start, end):
-        visit(window)
+    roots = tuple(_roots(start, end))
+    express_ranges = [window for window in roots if window.api == "express"]
+    force_exact_express = any(_express_range_mismatch(archive, window) for window in express_ranges)
+    for window in roots:
+        if force_exact_express and window.api == "express":
+            # Range responses from some providers select fiscal periods instead of publication dates.
+            for day in days(window.start, window.end):
+                visit(EventWindow("express", day, day, exact_announcement_date=True))
+        else:
+            visit(window)
     return requests, leaves
+
+
+def _express_range_mismatch(archive: Archive, window: EventWindow) -> bool:
+    reply = archive.get(window.request)
+    if reply is None or not reply.usable:
+        return False
+    for row in reply.rows("ann_date"):
+        try:
+            day = optional_day(row.get("ann_date"))
+        except ValueError:
+            continue
+        if day is not None and not window.start <= day <= window.end:
+            return True
+    return False
 
 
 def _normalize_values(api: str, row: dict) -> dict:
@@ -90,10 +115,13 @@ def _normalize_values(api: str, row: dict) -> dict:
             "eps": number(row.get("diluted_eps")),
             "summary": row.get("perf_summary"),
         }
+    revisions = row.get("modify_date")
+    last_revision = (max(vendor_day(value.strip()) for value in revisions.split(","))
+                     if isinstance(revisions, str) and "," in revisions else optional_day(revisions))
     return {
         "scheduled_disclosure_date": optional_day(row.get("pre_date")),
         "actual_disclosure_date": optional_day(row.get("actual_date")),
-        "disclosure_revision_date": optional_day(row.get("modify_date")),
+        "disclosure_revision_date": last_revision,
     }
 
 
@@ -104,6 +132,9 @@ def build_event_rows(
     issues, excluded = Counter(), Counter()
     members = {day: member_codes(value) for day, value in membership.items()}
     scope = set().union(*members.values())
+    for old, new, _, _, _ in CODE_CHANGES:
+        if {old, new} & scope:
+            scope.update((old, new))
     versions: dict[tuple, dict[str, dict]] = defaultdict(dict)
     for leaf in leaves:
         receipt = archive.get(leaf.request)
@@ -144,6 +175,7 @@ def build_event_rows(
             clock = map_event_tradable_clock(ann_date=ann, ts_precision="date_only_conservative",
                                              trading_calendar=calendar)
             effective = clock.first_tradable_session
+            symbol = historical_code(symbol, effective)
             if effective not in members or symbol not in members[effective]:
                 excluded["outside_admissible_membership"] += 1
                 continue

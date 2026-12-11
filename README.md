@@ -19,18 +19,20 @@ uv run python -B -X utf8 scripts/probe_tushare_lake.py --fetch
 
 ## Step 1B 分块采集和验收
 
-每次规划指定一个自然月内的日期窗口。默认从本地回执生成计划，`--build` 从本地回执与成分发布证据验收。显式 `--fetch` 每次最多尝试 35 次，跳过已有回执的块。每个请求及其字段、参数、采集时钟、供应商原始行和 SHA-256 一起写入 Git 忽略的 `data/raw/step1b/<archive>/`。重复采集原始版本需要另设 `--archive` 保存。
+每次规划指定一个自然月内的日期窗口。默认从本地回执生成计划，`--build` 从本地回执按所选成分层级验收。显式 `--fetch` 每次最多尝试 35 次，跳过已有回执的块。每个请求及其字段、参数、采集时钟、供应商原始行和 SHA-256 一起写入 Git 忽略的 `data/raw/step1b/<archive>/`。重复采集原始版本需要另设 `--archive` 保存。
 
 ```sh
 uv run python -B -X utf8 scripts/run_step1b.py --start 2016-01-01 --end 2016-01-31
-uv run python -B -X utf8 scripts/run_step1b.py --start 2016-01-01 --end 2016-01-31 --index-evidence data/raw/index_releases.json --fetch --max-requests 35
-uv run python -B -X utf8 scripts/run_step1b.py --start 2016-01-01 --end 2016-01-31 --index-evidence data/raw/index_releases.json --build
+uv run python -B -X utf8 scripts/run_step1b.py --start 2016-01-01 --end 2016-01-31 --fetch --max-requests 35
+uv run python -B -X utf8 scripts/run_step1b.py --start 2016-01-01 --end 2016-01-31 --build
 ```
 
-- 成分先按指数和月份下载，核对 500/1000 个唯一成分和权重和。离线计划报告提供候选权重快照的 SHA-256。用于准入的本地 JSON 是数组，每条包含 `index_code`、`snapshot_date`、`effective_from`、`valid_through`、`published_at`、`snapshot_sha256`、`source_ref`。研究者须用独立公告核定发布时间及有效区间并保留来源。程序核对快照哈希和时钟，逐日要求在北京时间 09:15 前已发布且区间唯一覆盖当日。
-- 证券名录分上市、退市、暂停三种状态，触及上限时再按交易所拆分。日线、因子、日指标、板价及停复牌按交易日分块，再按证券核查目标成分缺口。深沪日线成交量按手转股，成交额按千元转元。停牌记录须有全日停牌证据。板价缺失继续阻断活动成分验收。ST 状态须有公告日早于该会话的更名区间。
-- 业绩预告和快报按公告日窗口采集，触及上限时缩短窗口，VIP 权限受限时按有资格的证券补采。财报披露以实际披露日和公告日双路径收录，仅有预约时间的记录不产生财报事件。日期级公告用下一交易日开盘准入，按该会话的成分资格过滤。同事件同日内容冲突进入验收阻断项。原始公告日作为稳定的修订排序键，历史重构保留采集回执，不回填实时见证。
-- 验收通过后发布到 `data/lake/step1b/` 的独立不可变快照目录。未经核证的成分、截断未解、主动交易标的板价缺失或事件版本冲突会返回阻断报告。验收不调用网关。
+- 历史重建默认使用 `monthly_lagged_proxy`。程序按指数检查成分数、权重和及交易月末，再选择目标月份之前最近一份完整归档。Parquet 保留源日期、原快照哈希及层级。源权重仅用于历史月末描述，`source_asof` 为空。
+- `--index-evidence data/raw/index_releases.json` 选择 `daily_official_weightnextday`。证据条目含 `index_code`、`snapshot_date`、`effective_from`、`valid_through`、`published_at`、`snapshot_sha256` 和 `source_ref`。程序校验哈希及唯一有效区间，并要求在会话当天北京时间 09:15 前已发布。
+- 证券名录保留沪深上市、退市、暂停三种状态。回溯标注的北交所记录分开计数。有正式代码变更证据的证券以当日有效代码归档。只有两条原始日线的开高低收、昨收、成交量和成交额完全一致时才去重，原始回执和去重行哈希保留在审计记录中。沪深成交量按手转股，成交额按千元转元。停牌记录须有全日停牌证据。活动成分缺板价会阻断验收。
+- 历史重建同时采集沪深日频、成分更名公告和全市场 `stock_st`。DuckDB 自动注册 `v_rule_mid_small_universe`，按上月末全市场总市值降序取第 301–1800 名，再按当日风险警示、全日停牌和开盘前已满 120 个交易日的上市资格筛选。市值并列时按证券代码稳定排序。
+- 预告和快报先按公告日窗口采集。若快报区间回执混入窗外公告，改用单日 `ann_date` 请求。财报披露按实际披露日和公告日双路径收录。日期级事件归到下一交易日开盘，财报披露有多个修订日期时按最晚已知日期准入。同事件同日的内容冲突会阻断验收。
+- 通过验收后发布到 `data/lake/step1b/` 的独立不可变快照目录。离线验收不调用网关。2016 年 1 月的覆盖、请求限额和快照校验见 [正式验收摘要](reports/step1b_jan2016_acceptance.md)。
 
 ### 2016 年板价与研报诊断
 
@@ -48,7 +50,7 @@ uv run python -B -X utf8 scripts/run_step1b.py --diagnostics --fetch --max-reque
 | 层 | 数据集 | 存储分区 |
 | --- | --- | --- |
 | 1 | `instruments_all` | `exchange` |
-| 1 | `pit_index_members`、`raw_daily_bars`、`daily_basic`、`daily_stk_limit`、`pit_st_status` | 交易日 `year/month` |
+| 1 | `pit_index_members`、`raw_daily_bars`、`daily_basic`、`daily_stk_limit`、`pit_st_status`、`trading_sessions` | 交易日 `year/month` |
 | 2 | `events_forecast`、`events_express`、`events_disclosure` | 公告日 `year/month` |
 | 3 | `raw_bars_5m`、`intraday_exec_slices` | 交易日 `year/month` |
 

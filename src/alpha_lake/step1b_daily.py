@@ -9,16 +9,39 @@ import math
 import re
 
 from .config import SHANGHAI
-from .schemas import INDEX_CODES
+from .schemas import INDEX_CODES, MONTHLY_PROXY, OFFICIAL_MEMBERSHIP
 from .step1b_source import (
     DAILY_APIS, INDEX_SIZE, Archive, Chunk, EvidenceError, chunk, code_of, compact,
-    daily_chunk, digest, month_windows, number, optional_day, vendor_day,
+    calendar_chunk, daily_chunk, digest, month_windows, number, optional_day, read_calendar, vendor_day,
 )
 
 PRICE_FIELDS = ("open", "high", "low", "close", "pre_close")
 BASIC_FIELDS = ("turnover_rate", "turnover_rate_f", "volume_ratio", "pe_ttm", "pb", "total_mv", "circ_mv")
 ST_MARK = re.compile(r"^(?:S\*?ST|\*?ST)(?![A-Z])", re.I)
 BSE_FIRST_SESSION = date(2021, 11, 15)
+CODE_CHANGES = (
+    ("000022.SZ", "001872.SZ", date(2018, 12, 26), "深赤湾A",
+     "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF"),
+    ("000043.SZ", "001914.SZ", date(2019, 12, 16), "中航善达",
+     "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF"),
+    ("300114.SZ", "302132.SZ", date(2025, 2, 17), "中航电测",
+     "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF"),
+)
+VENUE_SUFFIXES = {"SSE": ".SH", "SZSE": ".SZ"}
+
+
+def historical_code(symbol: str, day: date) -> str:
+    for old, new, effective, _, _ in CODE_CHANGES:
+        if symbol in (old, new):
+            return old if day < effective else new
+    return symbol
+
+
+@dataclass(frozen=True)
+class LaggedMembership:
+    snapshot_date: date
+    snapshot_sha256: str
+    published_at: None = None
 
 
 @dataclass(frozen=True)
@@ -71,7 +94,7 @@ def listing_chunks(archive: Archive) -> tuple[list[Chunk], list[Chunk]]:
         requests.append(whole_market)
         receipt = archive.get(whole_market)
         if receipt is not None and receipt.truncated:
-            split = [chunk("stock_basic", list_status=status, exchange=venue) for venue in ("SSE", "SZSE", "BSE")]
+            split = [chunk("stock_basic", list_status=status, exchange=venue) for venue in VENUE_SUFFIXES]
             requests.extend(split)
             leaves.extend(split)
         else:
@@ -111,7 +134,7 @@ def index_inventory(archive: Archive, items: list[Chunk]) -> tuple[dict, list[di
             fingerprint = digest(sorted(weights.items()))
             early_bj = sum(code.endswith(".BJ") for code in weights) if day < BSE_FIRST_SESSION else 0
             complete = (len(weights) == INDEX_SIZE[index] and math.isclose(sum(weights.values()), 100, abs_tol=0.5)
-                        and not early_bj)
+                        and all(code.endswith((".SH", ".SZ")) for code in weights))
             inventory.append({"index_code": index, "snapshot_date": day.isoformat(), "members": len(weights),
                               "weight_sum": round(sum(weights.values()), 6), "snapshot_sha256": fingerprint,
                               "pre_opening_bse_labels": early_bj, "complete_candidate": complete})
@@ -120,12 +143,70 @@ def index_inventory(archive: Archive, items: list[Chunk]) -> tuple[dict, list[di
     return snapshots, inventory
 
 
-def membership_by_session(sessions: tuple[date, ...], releases: tuple[IndexRelease, ...], inventory: dict) -> tuple[dict, list]:
+def earlier_cached_membership(
+    archive: Archive, previous_month_end: date, snapshots: dict, calendar: tuple[date, ...],
+) -> tuple[list[Chunk], dict, list[dict], tuple[date, ...]]:
+    """Resolve older archived snapshots when the immediate prior month is incomplete."""
+    missing = {index for index in INDEX_CODES if (index, previous_month_end) not in snapshots}
+    requests, found, candidates = [], {}, []
+    trading_dates = set(calendar)
+    if not missing:
+        return requests, found, candidates, calendar
+    earlier_end = previous_month_end.replace(day=1) - timedelta(days=1)
+    for first, last in reversed(tuple(month_windows(date(1990, 1, 1), earlier_end))):
+        for index in sorted(missing):
+            part = chunk("index_weight", index_code=index, start_date=compact(first), end_date=compact(last))
+            inventory, detail = index_inventory(archive, [part])
+            if not inventory:
+                continue
+            covered = min(calendar) <= last < max(calendar)
+            if not covered:
+                next_week = last + timedelta(days=10)
+                requests.append(calendar_chunk(first, next_week))
+                older = read_calendar(archive, first, next_week)
+                if older is None:
+                    # Verify the newer archived candidate before considering any older one.
+                    missing.remove(index)
+                    continue
+                trading_dates.update(older)
+            actual_end = max((day for day in trading_dates if first <= day <= last), default=None)
+            if (index, actual_end) in inventory:
+                found[index, actual_end] = inventory[index, actual_end]
+                candidates.extend(detail)
+                missing.remove(index)
+        if not missing:
+            break
+    return list(dict.fromkeys(requests)), found, candidates, tuple(sorted(trading_dates))
+
+
+def membership_by_session(
+    sessions: tuple[date, ...], releases: tuple[IndexRelease, ...], inventory: dict, *,
+    tier: str = OFFICIAL_MEMBERSHIP, calendar: tuple[date, ...] = (),
+) -> tuple[dict, list]:
     result, issues = {}, []
+    month_ends = {day.replace(day=1): day for day in sorted(calendar)}
+    for month, day in tuple(month_ends.items()):
+        if not any(later.replace(day=1) > month for later in calendar):
+            del month_ends[month]
     for day in sessions:
         cutoff = datetime.combine(day, time(9, 15), SHANGHAI)
         accepted = {}
         for index in INDEX_CODES:
+            if tier == MONTHLY_PROXY:
+                month = day.replace(day=1)
+                prior = [stamp for code, stamp in inventory
+                         if code == index and stamp < month and stamp == month_ends.get(stamp.replace(day=1))]
+                if not prior:
+                    issues.append({"date": day.isoformat(), "index_code": index, "reason": "missing_lagged_month_end"})
+                    continue
+                stamp = max(prior)
+                checksum, weights = inventory[index, stamp]
+                canonical = {historical_code(code, day): weight for code, weight in weights.items()}
+                if len(canonical) != len(weights):
+                    issues.append({"date": day.isoformat(), "index_code": index, "reason": "duplicate_security_in_snapshot"})
+                    continue
+                accepted[index] = (LaggedMembership(stamp, checksum), canonical)
+                continue
             candidates = [release for release in releases if release.index_code == index
                           and release.effective_from <= day <= release.valid_through and release.published_at < cutoff]
             if len(candidates) != 1:
@@ -147,7 +228,7 @@ def member_codes(day: dict) -> set[str]:
     return set().union(*(weights for _, weights in day.values()))
 
 
-def _by_symbol(archive: Archive, part: Chunk, day: date, symbols: set[str], api: str) -> dict[str, dict]:
+def _by_symbol(archive: Archive, part: Chunk, day: date, symbols: set[str] | None, api: str) -> dict[str, dict]:
     receipt = archive.get(part)
     if receipt is None or not receipt.usable:
         return {}
@@ -156,7 +237,7 @@ def _by_symbol(archive: Archive, part: Chunk, day: date, symbols: set[str], api:
         symbol = code_of(row["ts_code"])
         if vendor_day(row["trade_date"]) != day:
             raise EvidenceError(f"Misdated {api} response")
-        if symbol not in symbols:
+        if not symbol.endswith((".SH", ".SZ")) or (symbols is not None and symbol not in symbols):
             continue
         if symbol in result:
             if result[symbol] == row:
@@ -173,14 +254,26 @@ def _full_suspension(row: dict) -> bool:
     return row.get("suspend_type") == "S" and "suspend_timing" in row and row["suspend_timing"] in (None, "")
 
 
-def _market_day(archive: Archive, day: date, symbols: set[str]) -> tuple[list[Chunk], dict]:
+def _market_day(
+    archive: Archive, day: date, symbols: set[str], *, full_market: bool = False, audit: dict | None = None,
+) -> tuple[list[Chunk], dict]:
     bulk = {api: daily_chunk(api, day) for api in DAILY_APIS}
     parts = list(bulk.values())
-    records = {api: _by_symbol(archive, part, day, symbols, api) for api, part in bulk.items()}
+    changed = {code for old, new, _, _, _ in CODE_CHANGES for code in (old, new) if {old, new} & symbols}
+    requested = None if full_market else symbols | changed
+    records = {api: _by_symbol(archive, part, day, requested, api) for api, part in bulk.items()}
+    duplicates = _deduplicate_codes(day, records)
+    if audit is not None:
+        audit["code_changes"] = duplicates
+        audit["bj_excluded"] = {
+            api: sum(str(row["ts_code"]).endswith(".BJ") for row in receipt.rows("ts_code"))
+            for api, part in bulk.items() if (receipt := archive.get(part)) is not None and receipt.usable
+        }
     for api in ("suspend_d", "daily", "adj_factor", "daily_basic", "stk_limit"):
         receipt = archive.get(bulk[api])
         if receipt is None or receipt.status == "permission_denied":
             continue
+        # An independently verified full-day suspension accounts for an absent daily bar.
         if api == "suspend_d":
             targets = symbols if receipt.truncated else symbols - records["daily"].keys()
         else:
@@ -192,17 +285,65 @@ def _market_day(archive: Archive, day: date, symbols: set[str]) -> tuple[list[Ch
     return parts, records
 
 
-def daily_requests(archive: Archive, membership: dict) -> list[Chunk]:
+def _deduplicate_codes(day: date, records: dict) -> list[dict]:
+    audit = []
+    daily = records["daily"]
+    for old, new, effective, _, source in CODE_CHANGES:
+        kept, duplicate = (old, new) if day < effective else (new, old)
+        if kept not in daily or duplicate not in daily:
+            continue
+        fields = (*PRICE_FIELDS, "vol", "amount")
+        left = tuple(number(daily[kept].get(field)) for field in fields)
+        right = tuple(number(daily[duplicate].get(field)) for field in fields)
+        if left != right or None in left:
+            raise EvidenceError("Inconsistent daily prices for an officially renamed code")
+        audit.append({"trade_date": day.isoformat(), "kept": kept, "excluded": duplicate,
+                      "effective": effective.isoformat(), "source_ref": source,
+                      "daily_row_sha256": digest(daily[duplicate])})
+        for api, rows in records.items():
+            old_row = rows.pop(duplicate, None)
+            if old_row is not None and kept not in rows and api in {"adj_factor", "daily_basic"}:
+                rows[kept] = {**old_row, "ts_code": kept}
+                audit[-1].setdefault("relabelled_sources", []).append(api)
+    return audit
+
+
+def namechange_chunks(archive: Archive, last: date) -> tuple[list[Chunk], list[Chunk]]:
+    requests, leaves = [], []
+
+    def visit(first: date, end: date) -> None:
+        item = chunk("namechange", start_date=compact(first), end_date=compact(end))
+        requests.append(item)
+        reply = archive.get(item)
+        if reply and (reply.truncated or len(reply.items) >= 2000) and first < end:
+            pivot = first + (end - first) // 2
+            visit(first, pivot)
+            visit(pivot + timedelta(days=1), end)
+        else:
+            leaves.append(item)
+
+    last = next(month_windows(last, last))[1]
+    for year in range(1990, last.year + 1):
+        visit(date(year, 1, 1), min(date(year, 12, 31), last))
+    return requests, leaves
+
+
+def daily_requests(archive: Archive, membership: dict, *, full_market: bool = False) -> list[Chunk]:
     requests, codes = [], set()
     for day, membership_today in membership.items():
         active = member_codes(membership_today)
         codes.update(active)
-        requests.extend(_market_day(archive, day, active)[0])
-    requests.extend(chunk("namechange", ts_code=symbol) for symbol in sorted(codes))
+        requests.extend(_market_day(archive, day, active, full_market=full_market)[0])
+        if full_market:
+            requests.append(daily_chunk("stock_st", day))
+    if full_market:
+        requests.extend(namechange_chunks(archive, max(membership))[0])
+    else:
+        requests.extend(chunk("namechange", ts_code=symbol) for symbol in sorted(codes))
     return requests
 
 
-def _read_listings(archive: Archive, outputs: dict, issues: Counter) -> dict:
+def _read_listings(archive: Archive, outputs: dict, issues: Counter, audit: Counter) -> dict:
     listings = {}
     _, leaves = listing_chunks(archive)
     for part in leaves:
@@ -213,8 +354,16 @@ def _read_listings(archive: Archive, outputs: dict, issues: Counter) -> dict:
             issues[f"incomplete_stock_basic_{status}"] += 1
             continue
         for row in reply.rows("ts_code", "symbol", "name", "exchange", "market", "list_status", "list_date", "delist_date"):
+            if isinstance(row["ts_code"], str) and re.fullmatch(r"T[0-9]{6}[.](SH|SZ)", row["ts_code"]):
+                audit["instruments_temporary_codes_excluded"] += 1
+                continue
             symbol = code_of(row["ts_code"])
+            if symbol.endswith(".BJ"):
+                audit["instruments_bj_excluded"] += 1
+                continue
             row = dict(row)
+            if VENUE_SUFFIXES.get(row["exchange"]) != symbol[-3:]:
+                raise EvidenceError("Instrument exchange disagrees with security code")
             if row["list_status"] != status or symbol in listings or (
                 "exchange" in params and row["exchange"] != params["exchange"]
             ):
@@ -222,26 +371,47 @@ def _read_listings(archive: Archive, outputs: dict, issues: Counter) -> dict:
             row["list_date"] = vendor_day(row["list_date"])
             row["delist_date"] = optional_day(row["delist_date"])
             listings[symbol] = row
-            outputs["instruments_all"].append({key: row[key] for key in
-                                               ("ts_code", "symbol", "name", "exchange", "market", "list_status", "list_date", "delist_date")})
+    for old, new, effective, old_name, source in CODE_CHANGES:
+        if new in listings and old not in listings:
+            listings[old] = {**listings[new], "ts_code": old, "symbol": old[:6], "name": old_name, "code_change_source_ref": source}
+            audit["historical_alias_instruments"] += 1
+        if old in listings:
+            listings[old]["code_valid_through"] = effective - timedelta(days=1)
+            listings[old]["code_change_source_ref"] = source
+        if new in listings:
+            listings[new]["code_valid_from"] = effective
+            listings[new]["code_change_source_ref"] = source
+    outputs["instruments_all"] = list(listings.values())
     return listings
 
 
-def _name_history(archive: Archive, symbols: set[str]) -> dict:
-    histories = {}
-    for symbol in sorted(symbols):
-        receipt = archive.get(chunk("namechange", ts_code=symbol))
+def _name_history(archive: Archive, symbols: set[str], bulk: list[Chunk] | None = None) -> dict:
+    histories = defaultdict(list)
+    parts = bulk if bulk is not None else [chunk("namechange", ts_code=symbol) for symbol in sorted(symbols)]
+    for part in parts:
+        receipt = archive.get(part)
         if receipt is None or not receipt.usable:
             continue
-        intervals = []
+        params = dict(part.args)
         for row in receipt.rows("ts_code", "name", "start_date", "end_date", "ann_date"):
-            if row["ts_code"] != symbol or not isinstance(row["name"], str) or not row["name"].strip():
+            source_code = code_of(row["ts_code"])
+            if ("ts_code" in params and source_code != params["ts_code"]
+                    or not isinstance(row["name"], str) or not row["name"].strip()):
                 raise EvidenceError("Invalid name interval")
-            start, end, announced = vendor_day(row["start_date"]), optional_day(row["end_date"]), optional_day(row["ann_date"])
+            start = optional_day(row["start_date"])
+            announced = optional_day(row["ann_date"])
+            if start is None:
+                continue
+            symbol = historical_code(source_code, start) if bulk is not None else source_code
+            if symbol not in symbols:
+                continue
+            if bulk is not None and (announced is None
+                    or not vendor_day(params["start_date"]) <= announced <= vendor_day(params["end_date"])):
+                raise EvidenceError("Name change response escapes its requested announcement window")
+            end = optional_day(row["end_date"])
             if end is not None and end < start:
-                raise EvidenceError("Name interval is inverted")
-            intervals.append((start, end, announced, row["name"], row.get("change_reason")))
-        histories[symbol] = intervals
+                continue  # Malformed interval cannot supply historical name evidence.
+            histories[symbol].append((start, end, announced, row["name"], row.get("change_reason")))
     return histories
 
 
@@ -260,7 +430,7 @@ def _st_row(symbol: str, day: date, history: list) -> dict | None:
     name, reason = names.pop()
     is_st = bool(ST_MARK.match(name))
     return {"ts_code": symbol, "trade_date": day, "is_st": is_st,
-            "st_reason": reason if is_st else None, "name_asof": name}
+            "st_reason": reason if is_st else None, "name_asof": name, "status_source": "namechange"}
 
 
 def _bar_row(key: dict, daily: dict, factor: dict, suspended: bool) -> dict | None:
@@ -279,48 +449,89 @@ def _bar_row(key: dict, daily: dict, factor: dict, suspended: bool) -> dict | No
     return {**key, **prices, "adj_factor": adj, "vol": volume * 100, "amount": amount * 1000, "is_suspended": False}
 
 
-def build_daily_rows(archive: Archive, membership: dict) -> tuple[dict, Counter, list[dict]]:
+def build_daily_rows(
+    archive: Archive, membership: dict, *, ranking_anchor: date | None = None,
+) -> tuple[dict, Counter, list[dict], dict]:
     outputs = {name: [] for name in ("instruments_all", "pit_index_members", "raw_daily_bars", "daily_basic",
                                     "daily_stk_limit", "pit_st_status")}
     issues = Counter()
     detail = []
     symbols = set().union(*(member_codes(today) for today in membership.values()))
-    listings = _read_listings(archive, outputs, issues)
-    name_history = _name_history(archive, symbols)
+    intake = Counter()
+    listings = _read_listings(archive, outputs, issues, intake)
+    full_market = ranking_anchor is not None
+    name_leaves = namechange_chunks(archive, max(membership))[1] if full_market else None
+    if name_leaves is not None:
+        issues["incomplete_namechange_windows"] += sum(
+            (receipt := archive.get(part)) is None or not receipt.usable or len(receipt.items) >= 2000
+            for part in name_leaves
+        )
+    name_history = _name_history(archive, symbols, name_leaves)
+    if ranking_anchor is not None:
+        anchor_records = {api: _by_symbol(archive, daily_chunk(api, ranking_anchor), ranking_anchor, None, api)
+                          for api in ("daily", "daily_basic")}
+        if not all(anchor_records.values()):
+            issues["missing_previous_month_market_cap"] += 1
+        _deduplicate_codes(ranking_anchor, anchor_records)
+        # Daily basic has a market cap only when the provider has a usable snapshot for that code.
+        outputs["daily_basic"].extend(_basic_row(code, ranking_anchor, values)
+                                      for code, values in sorted(anchor_records["daily_basic"].items())
+                                      if code in listings and _eligible(listings[code], ranking_anchor))
     for day, today in membership.items():
         scoped = member_codes(today)
-        parts, records = _market_day(archive, day, scoped)
+        cleanup = {}
+        parts, records = _market_day(archive, day, scoped, full_market=full_market, audit=cleanup)
         audit = Counter()
+        trading_codes = scoped
+        if full_market:
+            st_part = daily_chunk("stock_st", day)
+            st_reply = archive.get(st_part)
+            full_stops = {historical_code(symbol, day) for symbol, row in records["suspend_d"].items()
+                          if _full_suspension(row)}
+            trading_codes = scoped | records["daily"].keys() | full_stops
+            if st_reply is None or not st_reply.usable or not st_reply.items:
+                audit["unavailable_market_st_status"] += 1
+            else:
+                stock_st = {historical_code(code, day): row
+                            for code, row in _by_symbol(archive, st_part, day, None, "stock_st").items()}
+                outputs["pit_st_status"].extend(_market_st_rows(listings, name_history, stock_st, full_stops, day))
         for api in DAILY_APIS:
             part = next(part for part in parts if part.api == api)
             reply = archive.get(part)
-            if reply is None or (reply.status == "permission_denied"):
+            if reply is None or reply.status == "permission_denied" or (full_market and reply.truncated):
                 audit[f"unavailable_{api}"] += 1
         for index, (release, weights) in today.items():
             outputs["pit_index_members"].extend(
                 {"index_code": index, "trade_date": day, "con_code": symbol,
-                 "weight": weight, "source_asof": release.published_at} for symbol, weight in sorted(weights.items())
+                 "weight": weight, "source_asof": release.published_at, "source_snapshot_date": release.snapshot_date,
+                 "snapshot_sha256": release.snapshot_sha256, "provenance_mode": "historical_reconstruction",
+                 "membership_tier": MONTHLY_PROXY if isinstance(release, LaggedMembership) else OFFICIAL_MEMBERSHIP}
+                for symbol, weight in sorted(weights.items())
             )
-        for symbol in sorted(scoped):
+        coverage = Counter()
+        for symbol in sorted(trading_codes):
             key = {"ts_code": symbol, "trade_date": day}
             listing = listings.get(symbol)
-            if (listing is None or listing["list_date"] > day
-                    or (listing["list_status"] == "D" and listing["delist_date"] is None)
-                    or (listing["delist_date"] is not None and listing["delist_date"] < day)):
-                audit["unknown_or_ineligible_listing"] += 1
+            if listing is None or not _eligible(listing, day):
+                if symbol in scoped:
+                    audit["unknown_or_ineligible_listing"] += 1
+                coverage["unknown_or_ineligible_listing"] += 1
+                continue
             daily = records["daily"].get(symbol, {})
             full_stop = _full_suspension(records["suspend_d"].get(symbol, {}))
-            if daily and full_stop:
+            if daily and full_stop and symbol in scoped:
                 audit["conflicting_suspension_and_bar"] += 1
             bar = _bar_row(key, daily, records["adj_factor"].get(symbol, {}), full_stop and not daily)
             if bar is None:
-                audit["missing_daily_or_adj_factor"] += 1
+                coverage["missing_daily_or_adj_factor"] += 1
+                if symbol in scoped:
+                    audit["missing_daily_or_adj_factor"] += 1
             else:
                 outputs["raw_daily_bars"].append(bar)
             basic = records["daily_basic"].get(symbol)
             if basic is not None:
-                outputs["daily_basic"].append({**key, **{name: number(basic.get(name)) for name in BASIC_FIELDS}})
-            elif not full_stop:
+                outputs["daily_basic"].append(_basic_row(symbol, day, basic))
+            elif not full_stop and symbol in scoped:
                 audit["missing_daily_basic"] += 1
             bounds = records["stk_limit"].get(symbol, {})
             up, down = number(bounds.get("up_limit")), number(bounds.get("down_limit"))
@@ -330,14 +541,42 @@ def build_daily_rows(archive: Archive, membership: dict) -> tuple[dict, Counter,
                                                "down_limit": down if bounded else None,
                                                "limit_status": "bounded" if bounded else "missing",
                                                "limit_source": "official" if bounded else None})
-            if not bounded and not full_stop:
+            if daily:
+                coverage["sh_sz_daily_rows"] += 1
+                coverage["sh_sz_matched_boards"] += int(bounded)
+            if not bounded and not full_stop and symbol in scoped:
                 audit["missing_board_for_active_member"] += 1
-            risk = _st_row(symbol, day, name_history.get(symbol, []))
-            if risk is None:
-                audit["missing_pit_st_interval"] += 1
-            else:
-                outputs["pit_st_status"].append(risk)
-        if audit:
-            detail.append({"date": day.isoformat(), "members": len(scoped), "issues": dict(audit)})
+            if not full_market:
+                risk = _st_row(symbol, day, name_history.get(symbol, []))
+                if risk is None:
+                    audit["missing_pit_st_interval"] += 1
+                else:
+                    outputs["pit_st_status"].append(risk)
+        detail.append({"date": day.isoformat(), "members": len(scoped),
+                       "issues": dict(+audit), "market_coverage": dict(coverage), **cleanup})
         issues.update(audit)
-    return outputs, issues, detail
+    return outputs, +issues, detail, dict(intake)
+
+
+def _market_st_rows(listings: dict, history: dict, stock_st: dict, full_stops: set[str], day: date):
+    # The opening view uses listing and effective notices independently of same-day bar availability.
+    for symbol, listing in sorted(listings.items()):
+        if not _eligible(listing, day):
+            continue
+        marked = stock_st.get(symbol)
+        historical_name = _st_row(symbol, day, history.get(symbol, []))
+        yield {"ts_code": symbol, "trade_date": day, "is_st": marked is not None,
+               "st_reason": marked.get("type_name") if marked else None,
+               "name_asof": marked.get("name") if marked else (historical_name or {}).get("name_asof"),
+               "status_source": "stock_st", "is_suspended_at_open": symbol in full_stops}
+
+
+def _eligible(listing: dict, day: date) -> bool:
+    return (listing["list_date"] <= day
+            and (listing["list_status"] != "D" or listing["delist_date"] is not None)
+            and (listing["delist_date"] is None or listing["delist_date"] >= day)
+            and listing.get("code_valid_from", date.min) <= day <= listing.get("code_valid_through", date.max))
+
+
+def _basic_row(symbol: str, day: date, values: dict) -> dict:
+    return {"ts_code": symbol, "trade_date": day, **{name: number(values.get(name)) for name in BASIC_FIELDS}}

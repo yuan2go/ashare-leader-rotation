@@ -10,6 +10,8 @@ from .config import SHANGHAI
 from .pit_rules import EXEC_WINDOWS
 
 SCHEMA_VERSION = "1"
+MONTHLY_PROXY = "monthly_lagged_proxy"
+OFFICIAL_MEMBERSHIP = "daily_official_weightnextday"
 INDEX_CODES = ("000905.SH", "000852.SH")
 DATE = pa.date32()
 CLOCK = pa.timestamp("us", tz="Asia/Shanghai")
@@ -72,10 +74,12 @@ DATASETS = {item.name: item for item in (
     contract("instruments_all", 1, "tushare:stock_basic", [
         *[required(name) for name in ("ts_code", "symbol", "name", "exchange")],
         optional("market"), required("list_status"), required("list_date", DATE), optional("delist_date", DATE),
+        optional("code_valid_from", DATE), optional("code_valid_through", DATE), optional("code_change_source_ref"),
     ], ("ts_code",), date_field="list_date", partition_keys=("exchange",)),
-    contract("pit_index_members", 1, "tushare:index_weight; verified availability evidence", [
+    contract("pit_index_members", 1, "tushare:index_weight; lagged month-end or verified official release", [
         required("index_code"), required("trade_date", DATE), required("con_code"),
-        required("weight", FLOAT), required("source_asof", CLOCK),
+        required("weight", FLOAT), optional("source_asof", CLOCK), required("source_snapshot_date", DATE),
+        required("membership_tier"), required("provenance_mode"), required("snapshot_sha256"),
     ], ("index_code", "trade_date", "con_code")),
     contract("raw_daily_bars", 1, "tushare:daily,adj_factor,suspend_d; unadjusted prices", [
         *DAILY_KEY, *[optional(name, FLOAT) for name in (*OHLC, "pre_close", "vol", "amount", "adj_factor")],
@@ -90,9 +94,13 @@ DATASETS = {item.name: item for item in (
         *DAILY_KEY, optional("up_limit", FLOAT), optional("down_limit", FLOAT),
         required("limit_status"), optional("limit_source"),
     ], ("ts_code", "trade_date")),
-    contract("pit_st_status", 1, "tushare:namechange; verified effective name intervals", [
-        *DAILY_KEY, required("is_st", BOOL), optional("st_reason"), required("name_asof"),
+    contract("pit_st_status", 1, "tushare:namechange,stock_st,suspend_d; effective risk status", [
+        *DAILY_KEY, required("is_st", BOOL), optional("st_reason"), optional("name_asof"), required("status_source"),
+        optional("is_suspended_at_open", BOOL),
     ], ("ts_code", "trade_date")),
+    contract("trading_sessions", 1, "tushare:trade_cal; rule universe calendar", [
+        required("trade_date", DATE), required("in_snapshot_window", BOOL),
+    ], ("trade_date",)),
     event_contract("events_forecast", "tushare:forecast_vip/forecast; exchange disclosure evidence", [
         optional("forecast_type"), *[optional(name, FLOAT) for name in (
             "p_change_min", "p_change_max", "net_profit_min", "net_profit_max",
@@ -159,6 +167,11 @@ def validate_table(dataset: str, table: pa.Table) -> None:
     if table.select(item.primary_key).group_by(item.primary_key).aggregate([]).num_rows != table.num_rows:
         raise ValueError(f"Duplicate primary key in {dataset}")
 
+    if dataset in {"instruments_all", "pit_index_members", "raw_daily_bars", "daily_basic",
+                   "daily_stk_limit", "pit_st_status"}:
+        code = "con_code" if dataset == "pit_index_members" else "ts_code"
+        _require(pc.match_substring_regex(table[code], r"^[0-9]{6}[.](SH|SZ)$"), "Only Shanghai and Shenzhen stocks")
+
     if dataset == "instruments_all":
         _require(_is_one_of(table["list_status"], ("L", "D", "P")), "Unknown listing status")
         _require(pc.or_(pc.is_null(table["delist_date"]),
@@ -167,6 +180,24 @@ def validate_table(dataset: str, table: pa.Table) -> None:
     elif dataset == "pit_index_members":
         _require(_is_one_of(table["index_code"], INDEX_CODES), "Unexpected index code")
         _require(pc.greater(table["weight"], 0), "Index weights must be positive")
+        tier = table["membership_tier"]
+        _require(_is_one_of(tier, (MONTHLY_PROXY, OFFICIAL_MEMBERSHIP)), "Unknown membership tier")
+        _require(_is_one_of(table["provenance_mode"], ("live_captured", "historical_reconstruction")),
+                 "Unknown membership provenance")
+        proxy = pc.equal(tier, MONTHLY_PROXY)
+        _require(pc.if_else(proxy, pc.and_(pc.is_null(table["source_asof"]),
+                            pc.equal(table["provenance_mode"], "historical_reconstruction")),
+                            pc.is_valid(table["source_asof"])), "Invalid tier publication clock or provenance")
+        _require(pc.if_else(proxy, pc.less(pc.floor_temporal(table["source_snapshot_date"], unit="month"),
+                                           pc.floor_temporal(table["trade_date"], unit="month")),
+                            pc.less_equal(table["source_snapshot_date"], table["trade_date"])),
+                 "Membership source violates its required lag")
+        _require(pc.match_substring_regex(table["snapshot_sha256"], r"^[0-9a-f]{64}$"), "Invalid index SHA-256")
+    elif dataset == "pit_st_status":
+        source = table["status_source"]
+        _require(_is_one_of(source, ("namechange", "stock_st")), "Unknown ST evidence source")
+        _require(pc.if_else(pc.equal(source, "stock_st"), pc.is_valid(table["is_suspended_at_open"]),
+                            pc.is_valid(table["name_asof"])), "Incomplete PIT status evidence")
     elif dataset == "daily_stk_limit":
         _require(_is_one_of(table["limit_status"], ("bounded", "unbounded", "missing")), "Unknown daily limit status")
         _require(pc.or_(pc.is_null(table["limit_source"]), _is_one_of(table["limit_source"], ("official", "derived_rule"))),

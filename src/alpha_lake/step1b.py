@@ -12,18 +12,18 @@ import re
 
 import pyarrow as pa
 
-from .catalog import create_snapshot_manifest, verify_snapshot_manifest, write_partition
+from .catalog import create_snapshot_manifest, register_parquet_views, verify_snapshot_manifest, write_partition
 from .config import Settings, load_settings
-from .schemas import DATASETS, SCHEMAS
+from .schemas import DATASETS, MONTHLY_PROXY, OFFICIAL_MEMBERSHIP, SCHEMAS
 from .step1b_audit import diagnostic_markdown, diagnostics
 from .step1b_daily import (
-    IndexRelease, build_daily_rows, daily_requests, index_inventory, listing_chunks,
+    IndexRelease, build_daily_rows, daily_requests, earlier_cached_membership, index_inventory, listing_chunks,
     member_codes, membership_by_session, membership_chunks, read_index_evidence,
 )
 from .step1b_events import EventWindow, build_event_rows, event_requests
 from .step1b_source import (
     MAX_REQUESTS, Archive, Chunk, EvidenceError, audit_chunks, calendar_chunk,
-    check_window, digest, fetch_chunks, read_calendar, vendor_day,
+    check_window, daily_chunk, digest, fetch_chunks, read_calendar, vendor_day,
 )
 
 
@@ -36,9 +36,15 @@ class LakePlan:
     index_evidence_candidates: list[dict]
     membership_gaps: list[dict]
     event_leaves: list[EventWindow]
+    rule_calendar: tuple[date, ...] = ()
+    ranking_anchor: date | None = None
+    tier: str = OFFICIAL_MEMBERSHIP
 
 
-def lake_plan(archive: Archive, first: date, last: date, releases: tuple[IndexRelease, ...]) -> LakePlan:
+def lake_plan(
+    archive: Archive, first: date, last: date, releases: tuple[IndexRelease, ...],
+    tier: str = OFFICIAL_MEMBERSHIP,
+) -> LakePlan:
     check_window(first, last)
     calendar_first, calendar_last = first - timedelta(days=40), last + timedelta(days=40)
     index_chunks = membership_chunks(first, last, releases)
@@ -46,19 +52,36 @@ def lake_plan(archive: Archive, first: date, last: date, releases: tuple[IndexRe
     calendar = read_calendar(archive, calendar_first, calendar_last)
     snapshots, candidates = index_inventory(archive, index_chunks)
     if calendar is None:
-        return LakePlan(chunks, (), (), {}, candidates, [], [])
+        return LakePlan(chunks, (), (), {}, candidates, [], [], tier=tier)
     sessions = tuple(day for day in calendar if first <= day <= last)
     before = max((day for day in calendar if day < first), default=None)
     if before is None or not any(day > last for day in calendar):
         raise EvidenceError("Trading calendar must bracket the monthly admission window")
-    membership, gaps = membership_by_session(sessions, releases, snapshots)
+    rule_calendar = ()
+    anchor = None
+    membership_calendar = calendar
+    if tier == MONTHLY_PROXY:
+        history_first, history_last = first - timedelta(days=240), calendar_first - timedelta(days=1)
+        chunks.append(calendar_chunk(history_first, history_last))
+        history = read_calendar(archive, history_first, history_last)
+        if history:
+            rule_calendar = (*history, *calendar)
+        anchor = max(day for day in calendar if day < first.replace(day=1))
+        chunks.extend(daily_chunk(api, anchor) for api in ("daily", "daily_basic"))
+        older_chunks, older_snapshots, older_candidates, membership_calendar = earlier_cached_membership(
+            archive, anchor, snapshots, rule_calendar or calendar,
+        )
+        chunks.extend(older_chunks)
+        snapshots.update(older_snapshots)
+        candidates.extend(older_candidates)
+    membership, gaps = membership_by_session(sessions, releases, snapshots, tier=tier, calendar=membership_calendar)
     leaves = []
     if membership:
         all_symbols = set().union(*(member_codes(day) for day in membership.values()))
-        chunks.extend(daily_requests(archive, membership))
         events, leaves = event_requests(archive, before, last, all_symbols)
         chunks.extend(events)
-    return LakePlan(chunks, calendar, sessions, membership, candidates, gaps, leaves)
+        chunks.extend(daily_requests(archive, membership, full_market=tier == MONTHLY_PROXY))
+    return LakePlan(chunks, calendar, sessions, membership, candidates, gaps, leaves, rule_calendar, anchor, tier)
 
 
 def _local_path(settings: Settings, path: Path) -> Path:
@@ -124,23 +147,65 @@ def acceptance(
         issues["no_trading_sessions_in_build_window"] += 1
     if plan.membership_gaps:
         issues["incomplete_dual_index_pit_membership"] += len(plan.membership_gaps)
+    if plan.tier == MONTHLY_PROXY and len([day for day in plan.rule_calendar if day < first]) < 120:
+        issues["missing_rule_calendar_lookback"] += 1
     if plan.membership:
-        daily, daily_issues, day_counts = build_daily_rows(archive, plan.membership)
+        daily, daily_issues, day_counts, intake = build_daily_rows(archive, plan.membership, ranking_anchor=plan.ranking_anchor)
         event, event_issues, event_excluded = build_event_rows(archive, plan.event_leaves, plan.membership, plan.calendar)
         issues.update(daily_issues)
         issues.update(event_issues)
         rows = daily | event
+        if plan.rule_calendar:
+            rows["trading_sessions"] = [
+                {"trade_date": day, "in_snapshot_window": day in plan.sessions} for day in plan.rule_calendar if day <= last
+            ]
     else:
-        rows, day_counts, event_excluded = {}, [], {}
+        rows, day_counts, event_excluded, intake = {}, [], {}, {}
+    market_counts = Counter()
+    for day in day_counts:
+        market_counts.update(day.get("market_coverage", {}))
+        market_counts["daily_bj_excluded"] += day["bj_excluded"].get("daily", 0)
+        market_counts["duplicate_daily_codes_excluded"] += len(day["code_changes"])
+    matched = market_counts["sh_sz_matched_boards"]
+    market_rows = market_counts["sh_sz_daily_rows"]
     result = {"status": "blocked" if issues else "accepted",
               "first": first.isoformat(), "last": last.isoformat(),
               "calendar_sessions": len(plan.sessions), "verified_dual_index_sessions": len(plan.membership),
+              "membership_tier": plan.tier, "market_coverage": dict(market_counts),
+              "sh_sz_board_match_rate": matched / market_rows if market_rows else None,
+              "instrument_intake": intake,
               "membership_gaps": plan.membership_gaps, "candidate_constituent_snapshots": plan.index_evidence_candidates,
               "blocking_issues": dict(issues), "session_issues": day_counts,
               "event_exclusions": dict(event_excluded), "row_counts": {name: len(data) for name, data in rows.items()},
               "snapshot": None, "snapshot_id": None}
     if not issues:
         result["snapshot"], result["snapshot_id"] = _publish_lake(settings, first, last, rows, releases)
+        snapshot_path = settings.root / result["snapshot"]
+        with register_parquet_views(snapshot_path) as db:
+            counts = db.execute("""
+                SELECT count(*) FROM (
+                    SELECT trade_date FROM pit_index_members
+                    GROUP BY trade_date HAVING count(DISTINCT index_code) = 2
+                )
+            """).fetchone()[0]
+            delisted = db.execute("SELECT count(*) FROM instruments_all WHERE list_status = 'D'").fetchone()[0]
+            daily_count, matched_count = db.execute("""
+                SELECT count(*), count(*) FILTER (WHERE limits.limit_status = 'bounded')
+                FROM raw_daily_bars bars LEFT JOIN daily_stk_limit limits USING (ts_code, trade_date)
+                WHERE NOT bars.is_suspended AND right(bars.ts_code, 3) IN ('.SH', '.SZ')
+            """).fetchone()
+            if counts != len(plan.sessions):
+                raise EvidenceError("Published constituent coverage differs from the calendar")
+            if plan.ranking_anchor and (daily_count, matched_count) != (market_rows, matched):
+                raise EvidenceError("Published daily board coverage differs from the audit")
+            summary = {"dual_index_sessions": counts, "delisted_instruments": delisted,
+                       "sh_sz_active_bars": daily_count, "sh_sz_bounded_bars": matched_count,
+                       "duplicate_primary_keys": 0, "manifest_verified": True}
+            if plan.rule_calendar:
+                summary["rule_universe_rows"], summary["rule_universe_sessions"] = db.execute(
+                    "SELECT count(*), count(DISTINCT trade_date) FROM v_rule_mid_small_universe"
+                ).fetchone()
+            result["duckdb_verification"] = summary
     return result
 
 
@@ -170,6 +235,8 @@ def main(argv: list[str] | None = None, *, settings: Settings | None = None, ses
     parser.add_argument("--start", type=date.fromisoformat, default=date(2016, 1, 1))
     parser.add_argument("--end", type=date.fromisoformat, default=date(2016, 1, 31))
     parser.add_argument("--index-evidence", type=Path, help="Local JSON of evidenced index releases")
+    parser.add_argument("--membership-tier", choices=(MONTHLY_PROXY, OFFICIAL_MEMBERSHIP),
+                        help="Defaults to the lagged historical tier unless --index-evidence is supplied")
     parser.add_argument("--archive", default="v1", help="Raw evidence namespace inside data/raw/step1b")
     parser.add_argument("--diagnostics", action="store_true", help="2016 board-price and report_rc diagnostics only")
     parser.add_argument("--full-year", action="store_true", help="Compare every 2016 session in diagnostics mode")
@@ -184,6 +251,9 @@ def main(argv: list[str] | None = None, *, settings: Settings | None = None, ses
         parser.error("--full-year requires --diagnostics")
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", args.archive):
         parser.error("Invalid archive name")
+    tier = args.membership_tier or (OFFICIAL_MEMBERSHIP if args.index_evidence else MONTHLY_PROXY)
+    if args.index_evidence and tier != OFFICIAL_MEMBERSHIP:
+        parser.error("--index-evidence applies to daily_official_weightnextday")
     fetch = {"market_http_requests": 0, "max_requests": args.max_requests, "stop_reason": None, "outcomes": []}
     try:
         settings = settings or load_settings()
@@ -204,9 +274,9 @@ def main(argv: list[str] | None = None, *, settings: Settings | None = None, ses
         evidence = _local_path(settings, args.index_evidence) if args.index_evidence is not None else None
         releases = read_index_evidence(evidence)
         if args.fetch:
-            fetch = fetch_chunks(archive, lambda: lake_plan(archive, args.start, args.end, releases).chunks,
+            fetch = fetch_chunks(archive, lambda: lake_plan(archive, args.start, args.end, releases, tier).chunks,
                                  settings, args.max_requests, session=session)
-        present_plan = lake_plan(archive, args.start, args.end, releases)
+        present_plan = lake_plan(archive, args.start, args.end, releases, tier)
         if args.build:
             result = acceptance(archive, present_plan, settings, args.start, args.end, releases) | {"fetch": fetch}
             _write_report(settings, f"step1b_acceptance_{args.start}_{args.end}", result)

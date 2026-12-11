@@ -8,10 +8,13 @@ import requests
 
 from alpha_lake.catalog import register_parquet_views, verify_snapshot_manifest
 from alpha_lake.config import SHANGHAI, Settings
-from alpha_lake.step1b import acceptance, lake_plan, main
+from alpha_lake.schemas import MONTHLY_PROXY, validate_table
+from alpha_lake.step1b import _publish_lake, acceptance, lake_plan, main
 from alpha_lake.step1b_audit import diagnostics
-from alpha_lake.step1b_daily import IndexRelease, index_inventory, membership_chunks
-from alpha_lake.step1b_events import event_requests
+from alpha_lake.step1b_daily import (
+    IndexRelease, _deduplicate_codes, earlier_cached_membership, index_inventory, membership_by_session, membership_chunks,
+)
+from alpha_lake.step1b_events import _normalize_values, event_requests
 from alpha_lake.step1b_source import (
     Archive, EvidenceError, audit_chunks, calendar_chunk, chunk, compact, daily_chunk, days, fetch_chunks,
 )
@@ -261,3 +264,102 @@ def test_diagnostics_compare_security_keys_and_rc_does_not_become_pit(tmp_path):
     assert report["report_rc"]["finite_np_rows"] == 1
     assert report["report_rc"]["provider_update_buckets"] == {"later_than_next_calendar_day": 1, "same_day": 1}
     assert report["report_rc"]["pit_admitted_rows"] == 0
+
+
+def test_lagged_membership_uses_only_a_verified_previous_month_end():
+    from alpha_lake.schemas import SCHEMAS
+    import pyarrow as pa
+
+    dec = date(2015, 12, 31)
+    jan_last = date(2016, 1, 29)
+    jan_open, feb_open = date(2016, 1, 4), date(2016, 2, 1)
+    calendar_days = (dec, jan_open, jan_last, feb_open)
+    code = "001914.SZ"
+    inventory = {(index, day): ("a" * 64, {symbol: 100.0})
+                 for index in IDX for day, symbol in ((dec, code), (jan_open, B), (jan_last, C))}
+    selected, gaps = membership_by_session((jan_open, jan_last, feb_open), (), inventory,
+                                           tier=MONTHLY_PROXY, calendar=calendar_days)
+    assert not gaps
+    for day, expected_date, expected_code in ((jan_open, dec, "000043.SZ"), (jan_last, dec, "000043.SZ"),
+                                                (feb_open, jan_last, C)):
+        release, weights = selected[day][IDX[0]]
+        assert (release.snapshot_date, release.published_at, weights) == (expected_date, None, {expected_code: 100.0})
+    row = {"index_code": IDX[0], "trade_date": jan_open, "con_code": A, "weight": 100.0,
+           "source_snapshot_date": dec, "source_asof": None, "snapshot_sha256": "a" * 64,
+           "membership_tier": MONTHLY_PROXY, "provenance_mode": "historical_reconstruction"}
+    schema = SCHEMAS["pit_index_members"]
+    validate_table("pit_index_members", pa.Table.from_pylist([row], schema=schema))
+    with pytest.raises(ValueError, match="required lag"):
+        validate_table("pit_index_members", pa.Table.from_pylist([{**row, "source_snapshot_date": jan_last}], schema=schema))
+    selected, gaps = membership_by_session((jan_open,), (), {(IDX[0], jan_last): inventory[IDX[0], jan_last]},
+                                           tier=MONTHLY_PROXY, calendar=calendar_days)
+    assert not selected and len(gaps) == 2
+
+
+def test_code_change_only_deduplicates_equal_raw_bars_with_provenance():
+    old, new = "000043.SZ", "001914.SZ"
+    quote = dict.fromkeys(("open", "high", "low", "close", "pre_close", "vol", "amount"), 12.0)
+    records = {"daily": {old: {**quote, "ts_code": old}, new: {**quote, "ts_code": new}},
+               "stk_limit": {old: {"up_limit": 13.20}}, "adj_factor": {new: {"adj_factor": 2.1}}}
+    audit = _deduplicate_codes(SESSION, records)
+    assert set(records["daily"]) == {old}
+    assert records["adj_factor"][old] == {"ts_code": old, "adj_factor": 2.1}
+    assert audit[0]["kept"] == old and audit[0]["excluded"] == new and len(audit[0]["daily_row_sha256"]) == 64
+    with pytest.raises(EvidenceError, match="Inconsistent daily prices"):
+        _deduplicate_codes(SESSION, {"daily": {old: quote, new: {**quote, "vol": 1.0}}})
+
+
+def test_rule_universe_uses_previous_close_cap_and_known_eligibility(tmp_path):
+    session, anchor = date(2016, 1, 4), date(2015, 12, 31)
+    codes = [f"{600000 + n}.SH" for n in range(305)]
+    output = {
+        "trading_sessions": [{"trade_date": day, "in_snapshot_window": day == session}
+                             for day in days(date(2015, 3, 1), session) if day.weekday() < 5],
+        "instruments_all": [
+            {"ts_code": code, "symbol": code[:6], "name": "Sample", "exchange": "SSE", "list_status": "L",
+             "list_date": anchor if i == 303 else date(2000, 1, 1)} for i, code in enumerate(codes)
+        ],
+        "daily_basic": [
+            {"ts_code": code, "trade_date": day, "total_mv": (500 - i if day == anchor else 500 + i)}
+            for day in (anchor, session) for i, code in enumerate(codes)
+        ],
+        "pit_st_status": [
+            {"ts_code": code, "trade_date": session, "is_st": i == 301, "status_source": "stock_st",
+             "is_suspended_at_open": i == 302}
+            for i, code in enumerate(codes) if i != 304
+        ],
+    }
+    path, _ = _publish_lake(Settings(tmp_path), session, session, output, ())
+    with register_parquet_views(tmp_path / path) as db:
+        assert db.execute("SELECT trade_date, ts_code, market_cap_date, market_cap_rank "
+                          "FROM v_rule_mid_small_universe").fetchall() == [(session, codes[300], anchor, 301)]
+
+
+def test_archived_older_month_is_available_when_immediate_snapshot_is_incomplete(tmp_path, monkeypatch):
+    from alpha_lake import step1b_daily
+
+    archive = Archive(tmp_path)
+    monkeypatch.setattr(step1b_daily, "INDEX_SIZE", dict.fromkeys(IDX, 1))
+    november = date(2015, 11, 30)
+    december = date(2015, 12, 31)
+    sessions = (date(2015, 11, 2), november, date(2015, 12, 1), december, date(2016, 1, 4))
+    for index in IDX:
+        add(archive, chunk("index_weight", index_code=index, start_date="20151101", end_date="20151130"),
+            [{"index_code": index, "trade_date": "20151130", "con_code": A, "weight": 100.0}])
+    requests, found, _, observed = earlier_cached_membership(archive, december, {}, sessions)
+    assert not requests and set(found) == {(index, november) for index in IDX}
+    selected, gaps = membership_by_session((sessions[-1],), (), found, tier=MONTHLY_PROXY, calendar=observed)
+    assert not gaps and all(release.snapshot_date == november for release, _ in selected[sessions[-1]].values())
+
+
+def test_express_date_chunks_replace_misfiltered_ranges_and_disclosure_uses_last_revision(tmp_path):
+    archive = Archive(tmp_path)
+    parts, _ = event_requests(archive, PREVIOUS, SESSION, {A})
+    broad = next(part for part in parts if part.api == "express_vip")
+    add(archive, broad, [{"ts_code": A, "ann_date": "20160731", "end_date": "20160331"}])
+    _, leaves = event_requests(archive, PREVIOUS, SESSION, {A})
+    assert {leaf.request for leaf in leaves if leaf.api == "express"} == {
+        chunk("express_vip", ann_date=compact(PREVIOUS)), chunk("express_vip", ann_date=compact(SESSION)),
+    }
+    fields = _normalize_values("disclosure_date", {"modify_date": "20160623,20160620,20160715"})
+    assert fields["disclosure_revision_date"] == date(2016, 7, 15)
