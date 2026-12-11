@@ -351,12 +351,20 @@ def test_archived_express_amount_and_growth_units_reach_c1_through_parquet(tmp_p
     leaf = EventWindow("express", announced, announced, exact_announcement_date=True)
     part = leaf.request
     archive = Archive(tmp_path / "archive")
-    codes = [f"{i:06d}.SZ" for i in range(2, 8)]
-    base = {"ann_date": announced.strftime("%Y%m%d"), "end_date": period.strftime("%Y%m%d"),
-            "n_income": 100_000_000, "yoy_net_profit": 75_000_000}
-    inputs = [dict(base, ts_code=code, yoy_dedu_np=value) for code, value in zip(
-        codes[:5], (30.0, 29.99, 0.30, None, "NaN"), strict=True,
-    )]
+    codes = [f"{i:06d}.SZ" for i in range(2, 11)]
+    base = {"ann_date": announced.strftime("%Y%m%d"), "end_date": period.strftime("%Y%m%d")}
+    amounts_and_growth = (
+        (100_000_000, 75_000_000, 30.0),
+        (100_000_000, 75_000_000, 29.99),
+        (100_000_000, 75_000_000, 0.30),
+        (100_000_000, 75_000_000, None),
+        (90_000_000, 75_000_000, "NaN"),
+        (100_000_000, 0, None),
+        (100_000_000, -75_000_000, None),
+        (None, 75_000_000, None),
+    )
+    inputs = [dict(base, ts_code=code, n_income=current, yoy_net_profit=prior, yoy_dedu_np=growth)
+              for code, (current, prior, growth) in zip(codes[:-1], amounts_and_growth, strict=True)]
     fields = part.fields.split(",")
     assert fields[-2:] == ["yoy_net_profit", "yoy_dedu_np"]
     archive.save(part, status="ok", fields=fields, items=([row.get(key) for key in fields] for row in inputs))
@@ -364,11 +372,11 @@ def test_archived_express_amount_and_growth_units_reach_c1_through_parquet(tmp_p
     tables, issues, _ = build_event_rows(archive, [leaf], membership, market.sessions)
     assert not issues
     rows = tables["events_express"]
-    assert [row["net_profit_yoy_pct"] for row in rows] == [30.0, 29.99, 0.30, None, None]
-    assert all(row["yoy_net_profit"] == 75_000_000 for row in rows)
+    assert [row["net_profit_yoy_pct"] for row in rows] == [30.0, 29.99, 0.30] + [None] * 5
+    assert [row["yoy_net_profit"] for row in rows] == [prior for _, prior, _ in amounts_and_growth]
     assert rows[0]["raw_sha256"] == digest({field: inputs[0].get(field) for field in fields})
 
-    legacy_row = {**rows[-1], "ts_code": codes[-1], "event_id": f"express:{codes[-1]}:{period}"}
+    legacy_row = {**rows[3], "ts_code": codes[-1], "event_id": f"express:{codes[-1]}:{period}"}
     legacy_root = tmp_path / "legacy"
     partition = {"year": str(announced.year), "month": f"{announced.month:02}"}
     legacy_file = legacy_root / "events_express" / f"year={partition['year']}" / f"month={partition['month']}" / "part-000.parquet"
@@ -389,11 +397,15 @@ def test_archived_express_amount_and_growth_units_reach_c1_through_parquet(tmp_p
         relation = db.sql("SELECT * FROM events_express ORDER BY ts_code")
         market.events = tuple(dict(zip(relation.columns, row)) for row in relation.fetchall())
     assert verify_snapshot_manifest(legacy_root) == legacy
-    assert len(market.events) == 6 and market.events[-1]["net_profit_yoy_pct"] is None
+    assert len(market.events) == len(codes) and market.events[-1]["net_profit_yoy_pct"] is None
 
     tape, audit = track_c.signals(market, "index_proxy")
-    assert audit["express_with_yoy"] == audit["express_without_yoy"] == 3
-    signal, = tape["C1"]
-    assert (signal.code, signal.entry, signal.evidence) == (codes[0], j, 30.0)
-    first_fill = track_c.run(market, tape["C1"], "C1").fills[0]
-    assert first_fill.side == "buy" and first_fill.session == day and first_fill.code == codes[0]
+    assert (audit["express_with_yoy"], audit["express_without_yoy"], audit["express_derived_yoy"]) == (3, 6, 2)
+    reported, derived = track_c.signal_audit(tape["C1"], market.sessions)
+    assert (reported["code"], reported["entry"], reported["evidence"]) == (codes[0], j, 30.0)
+    assert reported["evidence_source"] == "express_reported_yoy"
+    assert (derived["code"], derived["entry"], derived["reaction_session"]) == (codes[3], j, day)
+    assert derived["evidence"] == pytest.approx(100 / 3)
+    assert derived["evidence_source"] == "express_derived_yoy"
+    fills = track_c.run(market, tape["C1"], "C1").fills
+    assert [(fill.code, fill.session) for fill in fills if fill.side == "buy"] == [(codes[0], day), (codes[3], day)]

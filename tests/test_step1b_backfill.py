@@ -50,6 +50,8 @@ def test_quarter_pages_are_cached_once_and_sliced_by_admission_day(tmp_path, mon
     assert {(item.api, tuple(dict(item.args))) for item in roots} == {
         ("forecast_vip", ("period",)), ("express_vip", ("period",)), ("disclosure_date", ("end_date",)),
     }
+    express = next(item for item in roots if item.api == "express_vip")
+    assert {"n_income", "yoy_net_profit", "yoy_dedu_np"} <= set(express.request["fields"].split(","))
     forecast = roots[0]
     rows = [
         {"ts_code": A, "ann_date": "20160101", "end_date": "20160331"},

@@ -377,14 +377,20 @@ def test_express_keeps_legacy_archive_keys_and_paged_request_fields(tmp_path):
     assert root.key != old_root.key
     assert archive.get(root) == legacy
     parts, replies = paged_chunks(archive, root)
-    old_page = parts[-1]
-    assert replies is None and old_page.fields == LEGACY_EXPRESS_FIELDS
+    modern_root, = parts
+    assert replies is None and modern_root.key == root.key and archive.get(modern_root) is None
+    assert {"n_income", "yoy_net_profit", "yoy_dedu_np"} <= set(modern_root.fields.split(","))
+    old_page = replace(chunk("express_vip", period="20151231", limit="1", offset="1"),
+                       fields_override=LEGACY_EXPRESS_FIELDS)
     add(archive, old_page, [{"ts_code": B, "end_date": "20151231", "ann_date": "20160615"}])
-    assert len(paged_chunks(archive, root)[1]) == 2
+    parts, replies = paged_chunks(archive, root)
+    assert parts[-1] == old_page and len(replies) == 2
 
     modern = add(archive, root, [
         {"ts_code": A, "end_date": "20151231", "ann_date": "20160615",
          "yoy_net_profit": 1_000_000.0, "yoy_dedu_np": 30.0},
-    ])
+    ], more=True)
     assert archive.get(root) == modern and archive.get(old_root) == legacy
-    assert next(iter(modern.rows()))["yoy_dedu_np"] == 30.0
+    assert next(iter(modern.rows(allow_truncated=True)))["yoy_dedu_np"] == 30.0
+    parts, replies = paged_chunks(archive, root)
+    assert replies is None and parts[-1].fields == root.fields and parts[-1].key != old_page.key

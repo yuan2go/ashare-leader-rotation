@@ -252,6 +252,9 @@ def paged_chunks(archive: Archive, root: Chunk) -> tuple[list[Chunk], list[Recei
             page = replace(page, fields_override=requested_fields)
         parts.append(page)
         receipt = archive.get(page)
+        if receipt is None and root.api == "express_vip" and requested_fields != root.fields:
+            # A complete legacy series is reusable. New pages must start from a full-field root.
+            return [replace(root, fields_override=root.fields)], None
     return parts, None
 
 

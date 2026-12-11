@@ -19,6 +19,7 @@ class EventSignal:
     reaction: int
     entry: int
     evidence: float
+    evidence_source: str | None = None
 
 
 def signal_audit(tape, sessions, start=0):
@@ -43,15 +44,25 @@ def _surprise(event, audit):
                 and isfinite(low) and isfinite(high) and low <= high):
             midpoint = (low + high) / 2
             if midpoint >= 50:
-                return midpoint
+                return midpoint, "forecast_midpoint"
     if event["stage"] == "express":
         yoy_pct = event.get("net_profit_yoy_pct")
-        if yoy_pct is None or not isfinite(yoy_pct):
-            audit["express_without_yoy"] += 1
-        else:
+        if yoy_pct is not None and isfinite(yoy_pct):
             audit["express_with_yoy"] += 1
             if yoy_pct >= 30.0:
-                return yoy_pct
+                return yoy_pct, "express_reported_yoy"
+            return None
+
+        audit["express_without_yoy"] += 1
+        # The v2 event schema stores Tushare's n_income as net_profit in yuan.
+        current, previous = event.get("net_profit"), event.get("yoy_net_profit")
+        if (current is not None and isfinite(current) and previous is not None
+                and isfinite(previous) and previous > 0):
+            derived = (current - previous) / previous * 100
+            if isfinite(derived):
+                audit["express_derived_yoy"] += 1
+                if derived >= 30.0:
+                    return derived, "express_derived_yoy"
     return None
 
 
@@ -107,7 +118,8 @@ def signals(market, universe, *, volume_multiple=1.0):
             ident = f"{event['event_id']}:{event['revision_seq']}"
             surprise = _surprise(event, audit)
             if surprise is not None:
-                result["C1"].append(EventSignal(code, ident, period, j, j, surprise))
+                evidence, source = surprise
+                result["C1"].append(EventSignal(code, ident, period, j, j, evidence, source))
 
             stamp = market.index[j]
             if code not in orj.columns or (stamp, code) not in market_rows.index:
@@ -127,7 +139,7 @@ def signals(market, universe, *, volume_multiple=1.0):
                     row["open"], row["up_limit"], row["down_limit"], row["limit_status"]) == "limit_up":
                 audit["c2_one_price_limit_up"] += 1
                 continue
-            result["C2"].append(EventSignal(code, ident, period, j, j + 1, float(jump)))
+            result["C2"].append(EventSignal(code, ident, period, j, j + 1, float(jump), "orj_open_gap"))
     return result, dict(audit)
 
 
