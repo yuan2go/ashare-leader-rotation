@@ -215,3 +215,34 @@ def test_legacy_price_placeholder_requires_exact_evidence_and_repairs_copy(tmp_p
             FROM daily_stk_limit JOIN pit_st_status USING (ts_code, trade_date)
         """).fetchone() == ("unbounded", "exchange_notice", None, None, True)
     assert verify_snapshot_manifest(original) == initial
+
+
+
+@pytest.mark.parametrize("resumption_first", [True, False])
+def test_untimed_halt_and_resumption_require_both_reviewed_rows_and_traded_bar(monkeypatch, resumption_first):
+    from alpha_lake.step1b_daily import SUSPENSION_CONFLICTS, _market_symbols
+
+    class SuspensionReceipt:
+        def rows(self, *keys, allow_truncated):
+            return notices
+
+    day = date(2025, 6, 10)
+    symbol = "603003.SH"
+    halt = {"ts_code": symbol, "trade_date": "20250610", "suspend_type": "S", "suspend_timing": None}
+    resumption = {**halt, "suspend_type": "R"}
+    daily = {"open": 2.3, "high": 2.72, "low": 2.08, "close": 2.49, "vol": 100}
+    reviewed = {
+        "daily_sha256": digest(daily),
+        "suspension_sha256": digest(halt),
+        "resumption_sha256": digest(resumption),
+    }
+    monkeypatch.setitem(SUSPENSION_CONFLICTS, (day.isoformat(), symbol), reviewed)
+    notices = [resumption, halt] if resumption_first else [halt, resumption]
+    assert _market_symbols([SuspensionReceipt()], day, None, "suspend_d", daily_rows={symbol: daily}) == {
+        symbol: halt,
+    }
+    with pytest.raises(EvidenceError, match="Conflicting suspend_d rows"):
+        _market_symbols([SuspensionReceipt()], day, None, "suspend_d", daily_rows={symbol: {**daily, "vol": 0}})
+    notices[0] = {**notices[0], "suspend_timing": ""}
+    with pytest.raises(EvidenceError, match="Conflicting suspend_d rows"):
+        _market_symbols([SuspensionReceipt()], day, None, "suspend_d", daily_rows={symbol: daily})
