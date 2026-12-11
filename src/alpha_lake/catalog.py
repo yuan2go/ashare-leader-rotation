@@ -355,7 +355,8 @@ def open_snapshot_views(
     return connection, manifest
 
 
-def combine_snapshots(destination: Path, roots: list[Path], *, physical_copy: bool = False) -> dict:
+def combine_snapshots(destination: Path, roots: list[Path], *, physical_copy: bool = False,
+                      instrument_as_of: date | None = None) -> dict:
     """Build a verified catalog from immutable month or year snapshots."""
     if not roots:
         raise SnapshotError("A combined snapshot needs at least one verified input")
@@ -375,7 +376,8 @@ def combine_snapshots(destination: Path, roots: list[Path], *, physical_copy: bo
             for partition, sources in sorted(groups.items()):
                 paths = list(sources.values())
                 dataset, keys = _split_partition(partition / "part-000.parquet")
-                if len(paths) == 1:
+                dated_instruments = dataset == "instruments_all" and instrument_as_of is not None
+                if len(paths) == 1 and not dated_instruments:
                     output = candidate / partition / "part-000.parquet"
                     output.parent.mkdir(parents=True, exist_ok=True)
                     if physical_copy:
@@ -387,11 +389,27 @@ def combine_snapshots(destination: Path, roots: list[Path], *, physical_copy: bo
                             shutil.copyfile(paths[0], output)
                     continue
                 _read_dataset(db, dataset, [str(path) for path in paths]).create_view("parts", replace=True)
-                sql = ("SELECT trade_date, bool_or(in_snapshot_window) AS in_snapshot_window FROM parts "
-                       "GROUP BY trade_date ORDER BY trade_date" if dataset == "trading_sessions" else
-                       "SELECT DISTINCT * FROM parts ORDER BY " + ", ".join(DATASETS[dataset].primary_key))
-                table = db.execute(sql).to_arrow_table().cast(DATASETS[dataset].schema)
-                write_partition(candidate, dataset, keys, table)
+                if dated_instruments:
+                    table = db.execute("""
+                        WITH scope AS (SELECT ?::DATE AS cutoff)
+                        SELECT DISTINCT parts.* REPLACE (
+                            CASE WHEN list_status = 'D' AND delist_date > cutoff THEN 'L' ELSE list_status END AS list_status,
+                            CASE WHEN delist_date <= cutoff THEN delist_date END AS delist_date,
+                            CASE WHEN code_valid_through <= cutoff THEN code_valid_through END AS code_valid_through,
+                            CASE WHEN code_valid_through > cutoff THEN NULL ELSE code_change_source_ref END
+                                AS code_change_source_ref
+                        )
+                        FROM parts CROSS JOIN scope
+                        WHERE list_date <= cutoff AND coalesce(code_valid_from, list_date) <= cutoff
+                        ORDER BY ts_code
+                    """, (instrument_as_of,)).to_arrow_table()
+                else:
+                    sql = ("SELECT trade_date, bool_or(in_snapshot_window) AS in_snapshot_window FROM parts "
+                           "GROUP BY trade_date ORDER BY trade_date" if dataset == "trading_sessions" else
+                           "SELECT DISTINCT * FROM parts ORDER BY " + ", ".join(DATASETS[dataset].primary_key))
+                    table = db.execute(sql).to_arrow_table()
+                if table.num_rows:
+                    write_partition(candidate, dataset, keys, table.cast(DATASETS[dataset].schema))
         create_snapshot_manifest(candidate)
         manifest = verify_snapshot_manifest(candidate)
         candidate.rename(destination)

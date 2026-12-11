@@ -1,0 +1,287 @@
+"""Independently verify backfill checkpoints and publish acceptance summaries offline."""
+
+import argparse
+from collections import Counter
+from datetime import date
+import json
+import stat
+
+import duckdb
+
+from alpha_lake.catalog import MANIFEST_NAME, combine_snapshots, open_snapshot_views, verify_snapshot_manifest
+from alpha_lake.config import load_settings
+from alpha_lake.step1b import _local_path, _write_report
+from alpha_lake.step1b_backfill import _calendar
+from alpha_lake.step1b_source import Archive, EvidenceError, digest, month_windows
+
+from audit_step1b_2016 import _keys
+
+
+IS_RANGE = date(2016, 1, 1), date(2022, 12, 31)
+OOS_RANGE = date(2023, 1, 1), date(2026, 11, 30)
+DUCKDB_CONFIG = {"autoinstall_known_extensions": "false", "autoload_known_extensions": "false"}
+IPO_NOTICE = {
+    "688": "https://star.sse.com.cn/star/media/news/c/c_20190719_4866789.shtml",
+    "30": "https://www.szse.cn/aboutus/trends/news/t20200821_580924.html",
+    "60": "https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20250612_10824490.shtml",
+    "00": "https://www.szse.cn/www/investor/knowledge/stock/deal/t20230525_600599.html",
+}
+DELIST_NOTICE = {
+    "000748.SZ": "https://www.szse.cn/aboutus/trends/news/t20170118_518883.html",
+    "000979.SZ": "https://disc.static.szse.cn/download/disc/disk01/finalpage/2018-12-28/c0f86b35-1ad0-4f00-af09-3e491ccd1164.PDF",
+    "600270.SH": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20181225_4698811.shtml",
+}
+
+
+def _read(settings, path):
+    return json.loads(_local_path(settings, path).read_bytes())
+
+
+def _catalog_stats(settings, reference, expected, *, verify_express=False, through=None):
+    root = _local_path(settings, settings.root / reference["snapshot"])
+    with duckdb.connect(":memory:", config=DUCKDB_CONFIG) as db:
+        _, manifest = open_snapshot_views(root, db)
+        if manifest["snapshot_id"] != reference["snapshot_id"] or any(_keys(db, manifest["files"]).values()):
+            raise EvidenceError("Catalog manifest differs from accepted checkpoint or contains duplicate keys")
+        admitted = tuple(day for day, in db.execute(
+            "SELECT trade_date FROM trading_sessions WHERE in_snapshot_window ORDER BY 1"
+        ).fetchall())
+        if not admitted or admitted != expected:
+            raise EvidenceError("Catalog sessions differ from the archived exchange calendar")
+        if through is not None:
+            invalid, = db.execute("""
+                SELECT count(*) FROM instruments_all
+                WHERE greatest(list_date, delist_date, code_valid_from, code_valid_through) > ?
+            """, (through,)).fetchone()
+            scope = [entry for entry in manifest["files"] if entry["dataset"] != "instruments_all"]
+            reference_tables = {"trading_sessions", "daily_basic"}
+            if invalid or any(row["last_date"] > through.isoformat() or
+                              (row["dataset"] not in reference_tables and row["first_date"] < expected[0].isoformat())
+                              for row in scope):
+                raise EvidenceError("An isolated catalog contains data dated after its closing boundary")
+        rules, rule_sessions = db.execute("SELECT count(*), count(DISTINCT trade_date) FROM v_rule_mid_small_universe").fetchone()
+        if rule_sessions != len(expected):
+            raise EvidenceError("Rule universe does not cover each admitted session")
+        index_sessions, = db.execute("""
+            SELECT count(*) FROM (
+                SELECT trade_date FROM pit_index_members GROUP BY trade_date HAVING count(DISTINCT index_code) = 2
+            )
+        """).fetchone()
+        if index_sessions != len(expected):
+            raise EvidenceError("Catalog dual-index membership has gaps")
+        bars, bounded, notice, ipo = db.execute("""
+            SELECT count(*),
+                   count(*) FILTER (WHERE l.limit_status = 'bounded'
+                       AND isfinite(l.up_limit) AND isfinite(l.down_limit) AND l.up_limit > l.down_limit AND l.down_limit > 0),
+                   count(*) FILTER (WHERE l.limit_status = 'unbounded' AND l.limit_source = 'exchange_notice'
+                       AND l.up_limit IS NULL AND l.down_limit IS NULL),
+                   count(*) FILTER (WHERE l.limit_status = 'unbounded' AND l.limit_source = 'exchange_ipo_rule'
+                       AND l.up_limit IS NULL AND l.down_limit IS NULL AND s.is_suspended_at_open)
+            FROM raw_daily_bars b LEFT JOIN daily_stk_limit l USING (trade_date, ts_code)
+            LEFT JOIN pit_st_status s USING (trade_date, ts_code)
+            WHERE NOT b.is_suspended AND right(b.ts_code, 3) IN ('.SH', '.SZ')
+        """).fetchone()
+        if not bars or bounded + notice + ipo != bars:
+            raise EvidenceError("Catalog has unmatched eligible SH/SZ board rows")
+        result = {**reference, "sessions": len(admitted), "first_session": admitted[0].isoformat(),
+                  "last_session": admitted[-1].isoformat(), "bars": bars, "bounded": bounded, "notice_unbounded": notice,
+                  "ipo_unbounded": ipo, "rule_universe_rows": rules, "rule_universe_sessions": rule_sessions,
+                  "parquet_files": len(manifest["files"]), "duplicate_primary_keys": 0}
+        if verify_express:
+            result["express"] = _express_stats(db)
+        return result
+
+
+def _express_stats(db):
+    tables = {name for name, in db.execute("SHOW TABLES").fetchall()}
+    if "events_express" not in tables:
+        return dict.fromkeys(("rows", "current", "prior", "direct", "derived"), 0)
+    values = db.execute("""
+        SELECT count(*), count(*) FILTER (WHERE isfinite(net_profit)),
+               count(*) FILTER (WHERE isfinite(yoy_net_profit)),
+               count(*) FILTER (WHERE isfinite(net_profit_yoy_pct)),
+               count(*) FILTER (WHERE net_profit_yoy_pct IS NULL AND isfinite(net_profit)
+                  AND yoy_net_profit > 0 AND isfinite(yoy_net_profit)
+                  AND isfinite((net_profit - yoy_net_profit) / nullif(yoy_net_profit, 0) * 100))
+        FROM events_express
+    """).fetchone()
+    return dict(zip(("rows", "current", "prior", "direct", "derived"), values, strict=True))
+
+
+def _seal_catalog(settings, first, last, refs):
+    roots = [_local_path(settings, settings.root / ref["snapshot"]) for ref in refs]
+    ids = [verify_snapshot_manifest(root)["snapshot_id"] for root in roots]
+    if ids != [ref["snapshot_id"] for ref in refs]:
+        raise EvidenceError("Isolated catalog inputs differ from the verified annual manifests")
+    identity = digest({"inputs": ids, "through": last.isoformat(), "physical_copy": True})
+    destination = _local_path(settings, settings.lake_root / "step1b_catalogs" / f"{first}-{last}-{identity[:16]}")
+    manifest = combine_snapshots(destination, roots, physical_copy=True, instrument_as_of=last)
+    for path in [MANIFEST_NAME, *(entry["path"] for entry in manifest["files"])]:
+        target = destination / path
+        if target.stat().st_nlink != 1:
+            raise EvidenceError("An isolated catalog file shares storage with another catalog")
+        target.chmod(stat.S_IREAD)
+    return {"snapshot": destination.relative_to(settings.root).as_posix(), "snapshot_id": manifest["snapshot_id"]}
+
+
+def _year_summary(settings, year, scopes, stored_calendar, refreshed):
+    first, last = date(year, 1, 1), date(year, 11, 30) if year == 2026 else date(year, 12, 31)
+    expected = tuple(day for day in stored_calendar if first <= day <= last)
+    path = settings.reports_dir / f"step1b_backfill_{first}_{last}.json"
+    state = _read(settings, path) if path.is_file() else {}
+    ref = refreshed.get(str(year)) or state.get("catalog")
+    summary = {"year": year, "status": state.get("status", "pending"), "attempts": state.get("total_market_http_attempts"),
+               "failed_attempts": state.get("failed_attempts"), "expected_sessions": len(expected),
+               "expected_months": last.month, "accepted_months": len(state.get("months", {})),
+               "stop_reason": state.get("evidence_error") or state.get("stop_reason"),
+               "month_reports": [], "blocked": {month: info for month, info in scopes.items() if month.startswith(f"{year}-")}}
+    counts = Counter()
+    for lower, _ in month_windows(first, last):
+        month = f"{lower:%Y-%m}"
+        detail_path = settings.reports_dir / f"step1b_backfill_month_{month}.json"
+        if not detail_path.is_file():
+            continue
+        detail = _read(settings, detail_path)
+        summary["month_reports"].append(detail)
+        if detail["status"] != "accepted":
+            summary["blocked"].setdefault(month, {"report": detail_path.name, "blocking_issues": detail["blocking_issues"]})
+        else:
+            checkpoint = state.get("months", {}).get(month)
+            if checkpoint and any(detail[key] != checkpoint.get(key) for key in ("snapshot", "snapshot_id")):
+                raise EvidenceError(f"{month} report differs from its acceptance checkpoint")
+            counts.update(detail["market_coverage"])
+    if summary["status"] == "accepted" and ref and not summary["blocked"] and summary["accepted_months"] == last.month:
+        summary["catalog"] = _catalog_stats(settings, ref, expected, verify_express=True)
+        actual = summary["catalog"]
+        if ((counts["sh_sz_daily_rows"], counts["sh_sz_matched_boards"], counts["sh_sz_verified_unbounded_rows"])
+                != (actual["bars"], actual["bounded"], actual["notice_unbounded"] + actual["ipo_unbounded"])):
+            raise EvidenceError(f"{year} annual board totals differ from the monthly audit")
+    return summary
+
+
+def _markdown(summaries, catalogs, refresh=None):
+    lines = ["# Step 1B 历史回填验收", ""]
+    unfinished = [s for s in summaries if "catalog" not in s]
+    if unfinished:
+        lines.extend(["## 未完成验收", ""])
+        for s in unfinished:
+            if s["blocked"]:
+                for month, entry in s["blocked"].items():
+                    issues = "、".join(f"`{key}` × {n}" for key, n in sorted(entry["blocking_issues"].items()))
+                    extra = f"。{entry['evidence_error']}" if entry.get("evidence_error") else ""
+                    lines.append(f"- {month} {issues}{extra}。 [月度证据]({entry['report']})")
+            else:
+                why = s["stop_reason"] or s["status"]
+                lines.append(f"- {s['year']} 已验收 {s['accepted_months']}/{s['expected_months']} 个月，当前状态为 `{why}`。")
+        lines.append("")
+    lines.extend(["## 年度汇总", "",
+                  "市场请求数含失败尝试。沪深板价分母为有涨跌幅限制的日线。"
+                  "快报衍生同比以全部入库快报为分母，要求直接同比为空、两期金额有限且上年同期净利润为正。", "",
+                  "| 年份 | 交易日 | 验收月数 | 市场请求数 | 双边板价 | 已核验无板价 | 快报衍生同比 | 年度目录 |",
+                  "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |"])
+    for s in summaries:
+        cat = s.get("catalog")
+        prefix = f"| {s['year']} | {cat['sessions'] if cat else '待验收'} | {s['accepted_months']}/{s['expected_months']} | "
+        tries = f"{s['attempts']:,}" if s["attempts"] is not None else "—"
+        if not cat:
+            lines.append(prefix + f"{tries} | — | — | — | — |")
+            continue
+        express = cat["express"]
+        derived = f"{express['derived']:,}/{express['rows']:,}（{express['derived']/express['rows']:.2%}）" if express["rows"] else "—"
+        lines.append(prefix + f"{tries} | {cat['bounded']:,}/{cat['bounded']:,}（100%） | "
+                     f"{cat['notice_unbounded'] + cat['ipo_unbounded']:,} | {derived} | `{cat['snapshot']}` |")
+    lines.extend(["", "## 逐项核验事件", "",
+                  "事件明细及原始行 SHA-256 保存在关联的月度 JSON。摘牌日期取已归档交易所证券名录。", ""])
+    for s in summaries:
+        for month in s["month_reports"]:
+            if month["status"] != "accepted":
+                continue
+            label = month["first"][:7]
+            detail = f"[{label} 月度审计](step1b_backfill_month_{label}.json)"
+            for event in month.get("mid_month_delisted_exclusions", []):
+                source = DELIST_NOTICE.get(event["ts_code"])
+                link = f" [摘牌公告]({source})" if source else ""
+                lines.append(f"- {event['ts_code']} 自 {event['first_excluded_session']} 从 {event['index_code']} "
+                             f"剔除 {event['excluded_sessions']} 个交易日。 {detail}{link}")
+            for event in month.get("mid_month_code_transitions", []):
+                lines.append(f"- {event['old_code']} → {event['new_code']}，{event['effective_date']} 生效，"
+                             f"涵盖 {event['switched_sessions']} 个代理池交易日。 {detail} [改码公告]({event['source_ref']})")
+            ipo_sources = Counter()
+            timed_halts = 0
+            for day in month.get("session_issues", []):
+                timed_halts += len(day.get("observed_intraday_halts", []))
+                for event in day.get("ipo_unbounded_sessions", []):
+                    code = event["ts_code"]
+                    ipo_sources["688" if code.startswith("688") else code[:2]] += 1
+                for event in day.get("verified_unbounded_sessions", []):
+                    lines.append(f"- {event['trade_date']} {event['ts_code']} 无涨跌幅限制。 {detail} "
+                                 f"[交易公告]({event['limit_notice']})")
+                for event in day.get("reviewed_suspension_conflicts", []):
+                    lines.append(f"- {event['trade_date']} {event['ts_code']} 停复牌冲突已核验。 {detail} "
+                                 f"[停复牌公告]({event['opening_notice']})")
+            for board, count in sorted(ipo_sources.items()):
+                lines.append(f"- {label} 注册制 `{board}` 新股无板价 {count} 条。 "
+                             f"{detail} [交易所规则]({IPO_NOTICE[board]})")
+            if timed_halts:
+                lines.append(f"- {label} 按原始时间字段归类的有成交盘中临停 {timed_halts} 条。 {detail}")
+    if refresh:
+        lines.extend(["", "## 早期快报重投影", "", "五个早期报告期均有单独的新版原始回执。"
+                      "月度重投影对快报准入主键、可见性时钟和其余数据集做原样对账。",
+                      " [重投影明细](step1b_early_express_reprojection.json)"])
+        for year, evidence in sorted(refresh["years"].items()):
+            lines.append(f"- {year} 年可用衍生同比由 {evidence['before_derived_rows']:,} 条增至 "
+                         f"{evidence['after_derived_rows']:,} 条。")
+    lines.extend(["", "## IS / OOS 目录", ""])
+    if not catalogs:
+        lines.append("待全时段验收通过后封存。")
+    else:
+        lines.append("两目录各自持有只读 Parquet 文件和主清单。窗口起始前的日历和月末市值仅作规则池预热。OOS 核验限于入库质量。")
+    for name, catalog in catalogs.items():
+        lines.append(f"- {name} `{catalog['snapshot']}`，主清单 ID `{catalog['snapshot_id']}`，"
+                     f"{catalog['sessions']:,} 个交易日，重复主键 {catalog['duplicate_primary_keys']} 组，"
+                     f"规则池覆盖 {catalog['rule_universe_sessions']:,} 个交易日。")
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--start-year", type=int, default=2016)
+    parser.add_argument("--end-year", type=int, default=2026)
+    parser.add_argument("--build-is-oos", action="store_true")
+    args = parser.parse_args(argv)
+    if not 2016 <= args.start_year <= args.end_year <= 2026:
+        parser.error("Years must be ordered within 2016..2026")
+    if args.build_is_oos and (args.start_year, args.end_year) != (2016, 2026):
+        parser.error("IS/OOS sealing requires the complete 2016–2026 span")
+    settings = load_settings()
+    reports = settings.reports_dir
+    calendar = _calendar(Archive(_local_path(settings, settings.raw_root / "step1b" / "v1")))
+    if not calendar:
+        raise EvidenceError("Archived exchange calendar is unavailable")
+    blocked = reports / "backfill_blocked_months.json"
+    blocked = _read(settings, blocked)["months"] if blocked.exists() else {}
+    refresh = reports / "step1b_early_express_reprojection.json"
+    refresh = _read(settings, refresh) if refresh.exists() else {}
+    summaries = [_year_summary(settings, year, blocked, calendar, refresh.get("years", {}))
+                 for year in range(args.start_year, args.end_year + 1)]
+    complete = all("catalog" in s for s in summaries)
+    catalog_pairs = {}
+    if args.build_is_oos and complete and refresh:
+        for label, (first, last) in (("IS", IS_RANGE), ("OOS", OOS_RANGE)):
+            refs = [s["catalog"] for s in summaries if first.year <= s["year"] <= last.year]
+            reference = _seal_catalog(settings, first, last, refs)
+            dates = tuple(day for day in calendar if first <= day <= last)
+            catalog_pairs[label] = _catalog_stats(settings, reference, dates, through=last)
+    master = (args.start_year, args.end_year) == (2016, 2026)
+    suffix = "2026_11" if args.end_year == 2026 else str(args.end_year)
+    name = "step1b_2016_2026_master_acceptance" if master else f"step1b_{args.start_year}_{suffix}_acceptance"
+    result = {"years": [{k: v for k, v in s.items() if k != "month_reports"} for s in summaries],
+              "catalogs": catalog_pairs, "offline_market_http_requests": 0}
+    _write_report(settings, name, result, _markdown(summaries, catalog_pairs, refresh))
+    print(f"Independent audit {name}: {sum('catalog' in s for s in summaries)}/{len(summaries)} annual catalogs, "
+          f"{len(catalog_pairs)} isolated catalogs, 0 market HTTP requests", flush=True)
+    return 0 if complete and (not args.build_is_oos or catalog_pairs) else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
