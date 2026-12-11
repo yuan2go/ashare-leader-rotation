@@ -1,0 +1,275 @@
+"""Parquet partitions and verified, in-memory DuckDB views."""
+
+import hashlib
+import json
+import os
+import re
+import stat
+from datetime import UTC, date, datetime
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+import duckdb
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
+
+from .schemas import DATASETS, validate_schema, validate_table
+
+MANIFEST_NAME = "snapshot_manifest.json"
+MANIFEST_VERSION = 1
+PART_FILE = re.compile(r"[A-Za-z0-9_-]+\.parquet")
+
+
+class SnapshotError(ValueError):
+    """Snapshot files or manifest do not match the storage contract."""
+
+
+def _linked(path: Path) -> bool:
+    mount_point = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+    return path.is_symlink() or getattr(path.lstat(), "st_reparse_tag", None) == mount_point
+
+
+def _partition_path(dataset: str, partition: dict[str, str]) -> Path:
+    contract = DATASETS[dataset]
+    if set(partition) != set(contract.partition_keys):
+        raise SnapshotError(f"Invalid partition keys for {dataset}")
+    if contract.partition_keys == ("year", "month"):
+        year, month = partition["year"], partition["month"]
+        if not re.fullmatch(r"[0-9]{4}", year) or not re.fullmatch(r"0[1-9]|1[0-2]", month) or year == "0000":
+            raise SnapshotError(f"Invalid year/month partition for {dataset}")
+    elif not re.fullmatch(r"[A-Z]{2,12}", partition["exchange"]):
+        raise SnapshotError(f"Invalid exchange partition for {dataset}")
+    return Path(dataset, *(f"{key}={partition[key]}" for key in contract.partition_keys))
+
+
+def _split_partition(relative: Path) -> tuple[str, dict[str, str]]:
+    dataset, *directories, name = relative.parts
+    if dataset not in DATASETS or not PART_FILE.fullmatch(name):
+        raise SnapshotError(f"Unexpected lake path: {relative.as_posix()}")
+    partition = dict(item.split("=", 1) for item in directories if "=" in item)
+    if _partition_path(dataset, partition) != relative.parent:
+        raise SnapshotError(f"Unexpected lake partition: {relative.as_posix()}")
+    return dataset, partition
+
+
+def _validate_partition(
+    dataset: str, partition: dict[str, str], start: date | None, end: date | None, exchanges: set[str],
+) -> None:
+    if start is None or end is None:
+        raise SnapshotError("An empty Parquet partition is not a usable snapshot input")
+    if "year" in partition:
+        expected = (int(partition["year"]), int(partition["month"]))
+        if any((day.year, day.month) != expected for day in (start, end)):
+            raise SnapshotError(f"Dates escape their partition in {dataset}")
+    elif exchanges != {partition["exchange"]}:
+        raise SnapshotError(f"Exchange data escapes its partition in {dataset}")
+
+
+def _publish_new(destination: Path, writer) -> None:
+    """Publish an already flushed file atomically without replacing an existing file."""
+    with NamedTemporaryFile(dir=destination.parent, prefix=".pending-", delete=False) as temp:
+        pending = Path(temp.name)
+    try:
+        writer(pending)
+        with pending.open("r+b") as handle:
+            os.fsync(handle.fileno())
+        os.link(pending, destination)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def write_partition(
+    root: Path, dataset: str, partition: dict[str, str], table: pa.Table, *, filename: str = "part-000.parquet",
+) -> Path:
+    """Write a new validated partition file. Parquet data contains no virtual keys."""
+    validate_table(dataset, table)
+    if not PART_FILE.fullmatch(filename):
+        raise SnapshotError("Invalid Parquet part filename")
+    relative = _partition_path(dataset, partition) / filename
+    date_column = table[DATASETS[dataset].date_field]
+    span = pc.min_max(date_column).as_py()
+    exchanges = set(table["exchange"].unique().to_pylist()) if "exchange" in partition else set()
+    _validate_partition(dataset, partition, span["min"], span["max"], exchanges)
+    directory = Path(root)
+    directory.mkdir(parents=True, exist_ok=True)
+    for part in ("", *relative.parts[:-1]):
+        directory /= part
+        directory.mkdir(exist_ok=True)
+        if _linked(directory):
+            raise SnapshotError("Linked lake directories are forbidden")
+    path = directory / filename
+    _publish_new(path, lambda pending: pq.write_table(table, pending, compression="zstd"))
+    return path
+
+
+def _inventory(root: Path) -> dict[str, Path]:
+    if not root.is_dir() or _linked(root):
+        raise SnapshotError("The lake root must be a normal directory")
+    found = {}
+    pending = [root]
+    while pending:
+        for path in pending.pop().iterdir():
+            if _linked(path):
+                raise SnapshotError(f"Linked path in lake: {path.relative_to(root).as_posix()}")
+            if path.is_dir():
+                pending.append(path)
+                continue
+            relative = path.relative_to(root)
+            if relative == Path(MANIFEST_NAME):
+                continue
+            if not path.is_file():
+                raise SnapshotError(f"Non-regular lake file: {relative.as_posix()}")
+            _split_partition(relative)
+            found[relative.as_posix()] = path
+    return found
+
+
+def _describe(relative: str, path: Path, digest: str) -> dict:
+    dataset, partition = _split_partition(Path(relative))
+    info = pq.ParquetFile(path)
+    validate_schema(dataset, info.schema_arrow)
+    date_field = DATASETS[dataset].date_field
+    date_field_index = info.schema_arrow.get_field_index(date_field)
+    min_dates, max_dates, exchanges = [], [], set()
+    exchange_index = info.schema_arrow.get_field_index("exchange") if "exchange" in partition else None
+    for group in range(info.metadata.num_row_groups):
+        row_group = info.metadata.row_group(group)
+        for index, lower, upper in ((date_field_index, min_dates, max_dates), (exchange_index, None, None)):
+            if index is None or not row_group.num_rows:
+                continue
+            stats = row_group.column(index).statistics
+            if stats is not None and stats.has_min_max and stats.null_count == 0:
+                low, high = stats.min, stats.max
+            else:
+                column = info.read_row_group(group, columns=[info.schema_arrow.names[index]]).column(0)
+                if column.null_count:
+                    raise SnapshotError(f"Null partition evidence in {relative}")
+                span = pc.min_max(column).as_py()
+                low, high = span["min"], span["max"]
+            if index == date_field_index:
+                lower.append(low)
+                upper.append(high)
+            else:
+                exchanges.update((low, high))
+    earliest = min(min_dates, default=None)
+    latest = max(max_dates, default=None)
+    _validate_partition(dataset, partition, earliest, latest, exchanges)
+    return {"path": relative, "dataset": dataset, "rows": info.metadata.num_rows,
+            "first_date": earliest.isoformat(), "last_date": latest.isoformat(), "sha256": digest}
+
+
+def _digest(path: Path) -> str:
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def _manifest_id(payload: dict) -> str:
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _sources(root: Path, files: list[dict]) -> dict[str, list[str]]:
+    sources: dict[str, list[str]] = {}
+    for entry in files:
+        sources.setdefault(entry["dataset"], []).append(str((root / entry["path"]).resolve()))
+    return sources
+
+
+def _validate_snapshot_keys(root: Path, files: list[dict]) -> None:
+    with duckdb.connect(":memory:") as query:
+        for dataset, paths in _sources(root, files).items():
+            fields = DATASETS[dataset].schema
+            required = " OR ".join(f'"{field.name}" IS NULL' for field in fields if not field.nullable)
+            keys = ", ".join(f'"{name}"' for name in DATASETS[dataset].primary_key)
+            query.read_parquet(paths, hive_partitioning=False).create_view("parts", replace=True)
+            if query.execute(f"SELECT 1 FROM parts WHERE {required} LIMIT 1").fetchone():
+                raise SnapshotError(f"Null in a required field in {dataset}")
+            if query.execute(f"SELECT 1 FROM parts GROUP BY {keys} HAVING COUNT(*) > 1 LIMIT 1").fetchone():
+                raise SnapshotError(f"Duplicate primary key across Parquet files in {dataset}")
+
+
+def create_snapshot_manifest(root: Path) -> dict:
+    root = Path(root)
+    inventory = _inventory(root)
+    if not inventory:
+        raise SnapshotError("No Parquet files to snapshot")
+    files = [_describe(name, path, _digest(path)) for name, path in sorted(inventory.items())]
+    _validate_snapshot_keys(root, files)
+    payload = {"format_version": MANIFEST_VERSION, "created_at": datetime.now(UTC).isoformat(), "files": files}
+    manifest = {"snapshot_id": _manifest_id(payload), **payload}
+    _validate_manifest(root, manifest)
+    _publish_new(root / MANIFEST_NAME, lambda pending: pending.write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n",
+    ))
+    return manifest
+
+
+def _validate_manifest(root: Path, manifest: dict) -> None:
+    if not isinstance(manifest, dict) or set(manifest) != {"snapshot_id", "format_version", "created_at", "files"}:
+        raise SnapshotError("Malformed snapshot manifest")
+    head = {key: value for key, value in manifest.items() if key != "snapshot_id"}
+    if manifest["format_version"] != MANIFEST_VERSION or manifest["snapshot_id"] != _manifest_id(head):
+        raise SnapshotError("Snapshot manifest identity mismatch")
+    try:
+        created = datetime.fromisoformat(manifest["created_at"])
+    except (TypeError, ValueError) as exc:
+        raise SnapshotError("Invalid snapshot creation clock") from exc
+    if created.tzinfo is None or created.utcoffset() != UTC.utcoffset(created):
+        raise SnapshotError("Snapshot creation clock must be UTC")
+    entries = manifest["files"]
+    if not isinstance(entries, list) or not entries or any(not isinstance(row, dict) for row in entries):
+        raise SnapshotError("Snapshot file list is malformed")
+    names = [row.get("path") for row in entries]
+    if any(not isinstance(name, str) for name in names) or names != sorted(set(names)):
+        raise SnapshotError("Snapshot paths must be unique and sorted")
+    inventory = _inventory(root)
+    if set(names) != inventory.keys():
+        missing = sorted(set(names) - inventory.keys())
+        extra = sorted(inventory.keys() - set(names))
+        raise SnapshotError(f"Snapshot file set differs (missing={missing}; extra={extra})")
+    for row in entries:
+        name = row["path"]
+        path = inventory[name]
+        digest = _digest(path)
+        if digest != row.get("sha256"):
+            raise SnapshotError(f"Snapshot SHA-256 mismatch: {name}")
+        if _describe(name, path, digest) != row:
+            raise SnapshotError(f"Snapshot metadata mismatch: {name}")
+
+
+def verify_snapshot_manifest(root: Path) -> dict:
+    root = Path(root)
+    path = root / MANIFEST_NAME
+    try:
+        if _linked(path):
+            raise SnapshotError("Snapshot manifest cannot be a linked file")
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise SnapshotError("Snapshot manifest cannot be read") from exc
+    _validate_manifest(root, manifest)
+    return manifest
+
+
+def register_parquet_views(root: Path, connection: duckdb.DuckDBPyConnection | None = None) -> duckdb.DuckDBPyConnection:
+    """Expose each verified dataset as a non-updatable DuckDB view, without copying rows."""
+    root = Path(root)
+    manifest = verify_snapshot_manifest(root)
+    sources = _sources(root, manifest["files"])
+    owned = connection is None
+    connection = duckdb.connect(":memory:") if owned else connection
+    try:
+        connection.execute("SET TimeZone = 'Asia/Shanghai'")
+        connection.execute("BEGIN TRANSACTION")
+        try:
+            for dataset, paths in sources.items():
+                connection.read_parquet(paths, hive_partitioning=False).create_view(dataset, replace=False)
+            connection.execute("COMMIT")
+        except Exception:
+            connection.execute("ROLLBACK")
+            raise
+    except Exception:
+        if owned:
+            connection.close()
+        raise
+    return connection
