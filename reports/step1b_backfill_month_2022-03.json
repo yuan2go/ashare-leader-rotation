@@ -7,8 +7,8 @@
   "membership_tier": "monthly_lagged_proxy",
   "market_coverage": {
     "sh_sz_daily_rows": 107047,
-    "sh_sz_matched_boards": 106911,
-    "sh_sz_verified_unbounded_rows": 136,
+    "sh_sz_matched_boards": 106910,
+    "sh_sz_verified_unbounded_rows": 137,
     "sh_sz_ipo_unbounded_rows": 136,
     "daily_bj_excluded": 3295,
     "duplicate_daily_codes_excluded": 23
@@ -2486,8 +2486,8 @@
       "issues": {},
       "market_coverage": {
         "sh_sz_daily_rows": 4673,
-        "sh_sz_matched_boards": 4667,
-        "sh_sz_verified_unbounded_rows": 6,
+        "sh_sz_matched_boards": 4666,
+        "sh_sz_verified_unbounded_rows": 7,
         "sh_sz_ipo_unbounded_rows": 6
       },
       "code_changes": [
@@ -2512,6 +2512,19 @@
         "suspend_d": 34
       },
       "incomplete_market_feeds": [],
+      "verified_unbounded_sessions": [
+        {
+          "ts_code": "600145.SH",
+          "trade_date": "2022-03-30",
+          "daily_sha256": "c505c93bb328e958aad2c23cdb0c7eeb894df8cea29c6739b660bd76d39d0dc1",
+          "limit_sha256": "cb20425cc219263207fc0122d26ec47f1bc26ff80e6f3e7ffc9532afb12e7df4",
+          "suspension_sha256": "a7f5837975f80633b9a34ded7b80c45f58f10cd61d53b5fe0ebc64791aae75e6",
+          "suspended_at_open": false,
+          "block_opening": false,
+          "limit_notice": "https://static.cninfo.com.cn/finalpage/2022-03-23/1212644112.PDF",
+          "opening_notice": "https://static.cninfo.com.cn/finalpage/2022-03-23/1212644112.PDF"
+        }
+      ],
       "ipo_unbounded_sessions": [
         {
           "trade_date": "2022-03-30",
@@ -2748,8 +2761,8 @@
     "events_disclosure": 309,
     "trading_sessions": 1685
   },
-  "snapshot": "data/lake/step1b/2022-03-01-2022-03-31-fbf4bc1341785ea0",
-  "snapshot_id": "4ae586a7a0b72884e76bec2e3d8b92be6abb20f3f5cfd2a2e8f8cb346cd88204",
+  "snapshot": "data/lake/step1b/2022-03-01-2022-03-31-89caa07f609b2759",
+  "snapshot_id": "d696e4b1b44a582f4ea0c9627ab2be62d148f90b81740067466c57ef30eaaff0",
   "mid_month_delisted_exclusions": [],
   "mid_month_code_transitions": [],
   "membership_conservation": [
@@ -3126,14 +3139,14 @@
     "dual_index_sessions": 23,
     "delisted_instruments": 340,
     "sh_sz_active_bars": 107047,
-    "sh_sz_bounded_bars": 106911,
+    "sh_sz_bounded_bars": 106910,
     "duplicate_primary_keys": 0,
     "manifest_verified": true,
-    "sh_sz_verified_unbounded_bars": 136,
+    "sh_sz_verified_unbounded_bars": 137,
     "rule_universe_rows": 32910,
     "rule_universe_sessions": 23
   },
-  "revalidated_from_snapshot_id": "359894e0768838716d6df86b1d75d6c4b26468d4355a379625058500d341e2d2",
+  "revalidated_from_snapshot_id": "4ae586a7a0b72884e76bec2e3d8b92be6abb20f3f5cfd2a2e8f8cb346cd88204",
   "revalidation_market_http_requests": 0,
   "unverified_code_change_candidates": 0
 }

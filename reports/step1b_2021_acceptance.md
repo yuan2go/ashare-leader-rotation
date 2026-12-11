@@ -6,7 +6,7 @@
 
 | 年份 | 交易日 | 验收月数 | 市场请求数 | 双边板价 | 已核验无板价 | 快报衍生同比 | 年度目录 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| 2021 | 243 | 12/12 | 1,496 | 1,057,055/1,057,055（100%） | 1,808 | 580/612（94.77%） | `data/lake/step1b_catalogs/2021-148f91ad793d38f8` |
+| 2021 | 243 | 12/12 | 1,496 | 1,057,049/1,057,049（100%） | 1,814 | 580/612（94.77%） | `data/lake/step1b_catalogs/2021-2e10b5fe75349307` |
 
 ## 逐项核验事件
 
@@ -29,7 +29,7 @@
 - 2021-05 注册制 `688` 新股无板价 74 条。 [2021-05 月度审计](step1b_backfill_month_2021-05.json) [交易所规则](https://star.sse.com.cn/star/media/news/c/c_20190719_4866789.shtml)
 - 2021-05 按原始时间字段归类的有成交盘中临停 22 条。 [2021-05 月度审计](step1b_backfill_month_2021-05.json) [上交所停复牌制度](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20180806_10784917.shtml) · [深交所停牌制度](https://docs.static.szse.cn/www/disclosure/notice/general/W020180328432865528017.pdf#page=17)
 - 2021-06 注册制 `30` 新股无板价 88 条。 [2021-06 月度审计](step1b_backfill_month_2021-06.json) [交易所规则](https://www.szse.cn/aboutus/trends/news/t20200821_580924.html)
-- 2021-06 注册制 `688` 新股无板价 83 条。 [2021-06 月度审计](step1b_backfill_month_2021-06.json) [交易所规则](https://star.sse.com.cn/star/media/news/c/c_20190719_4866789.shtml)
+- 2021-06 注册制 `688` 新股无板价 89 条。 [2021-06 月度审计](step1b_backfill_month_2021-06.json) [交易所规则](https://star.sse.com.cn/star/media/news/c/c_20190719_4866789.shtml)
 - 2021-06 按原始时间字段归类的有成交盘中临停 17 条。 [2021-06 月度审计](step1b_backfill_month_2021-06.json) [上交所停复牌制度](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20180806_10784917.shtml) · [深交所停牌制度](https://docs.static.szse.cn/www/disclosure/notice/general/W020180328432865528017.pdf#page=17)
 - 2021-07-07 `forecast:300114.SZ:2021-06-30` 的双代码摘要版本已对账。 [2021-07 月度审计](step1b_backfill_month_2021-07.json) [原始业绩公告](https://static.cninfo.com.cn/finalpage/2021-07-07/1210428963.PDF#page=1)
 - 2021-07 注册制 `30` 新股无板价 103 条。 [2021-07 月度审计](step1b_backfill_month_2021-07.json) [交易所规则](https://www.szse.cn/aboutus/trends/news/t20200821_580924.html)
