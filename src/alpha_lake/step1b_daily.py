@@ -11,6 +11,7 @@ import re
 
 from .config import SHANGHAI
 from .schemas import INDEX_CODES, MONTHLY_PROXY, OFFICIAL_MEMBERSHIP
+from .step1b_non_equity import verified_non_equity_name
 from .step1b_source import (
     DAILY_APIS, INDEX_SIZE, Archive, Chunk, EvidenceError, Receipt, chunk, code_of, compact,
     calendar_chunk, daily_chunk, digest, month_windows, number, optional_day, paged_chunks, read_calendar, vendor_day,
@@ -652,7 +653,8 @@ def archived_delist_dates(archive: Archive) -> dict[str, date]:
     return {code: row["delist_date"] for code, row in listings.items() if row["delist_date"] is not None}
 
 
-def _name_history(archive: Archive, symbols: set[str], bulk: list[Chunk] | None = None) -> dict:
+def _name_history(archive: Archive, symbols: set[str], bulk: list[Chunk] | None = None, *,
+                  reviewed_exclusions: list[dict] | None = None) -> dict:
     histories = defaultdict(list)
     parts = bulk if bulk is not None else [chunk("namechange", ts_code=symbol) for symbol in sorted(symbols)]
     for part in parts:
@@ -738,7 +740,8 @@ def build_daily_rows(
             (receipt := archive.get(part)) is None or not receipt.usable or len(receipt.items) >= 2000
             for part in name_leaves
         )
-    name_history = _name_history(archive, symbols, name_leaves)
+    non_equity_names = []
+    name_history = _name_history(archive, symbols, name_leaves, reviewed_exclusions=non_equity_names)
     if ranking_anchor is not None:
         anchor_records = {}
         for api in ("daily", "daily_basic"):
@@ -898,7 +901,10 @@ def build_daily_rows(
         detail.append({"date": day.isoformat(), "members": len(scoped),
                        "issues": dict(+audit), "market_coverage": dict(coverage), **cleanup})
         issues.update(audit)
-    return outputs, +issues, detail, dict(intake)
+    intake_summary = dict(intake)
+    if non_equity_names:
+        intake_summary["verified_non_equity_name_rows"] = non_equity_names
+    return outputs, +issues, detail, intake_summary
 
 
 def _market_st_rows(listings: dict, history: dict, stock_st: dict, full_stops: set[str], day: date):

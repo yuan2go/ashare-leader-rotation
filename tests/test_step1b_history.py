@@ -5,7 +5,9 @@ import pytest
 from alpha_lake.catalog import combine_snapshots, register_parquet_views
 from alpha_lake.config import Settings
 from alpha_lake.step1b import _publish_lake
-from alpha_lake.step1b_source import EvidenceError
+from alpha_lake.step1b_daily import _name_history
+from alpha_lake.step1b_non_equity import NON_EQUITY_NAMES
+from alpha_lake.step1b_source import Archive, EvidenceError, chunk, digest
 
 
 def test_isolation_drops_future_listing_and_delisting_reference_fields(tmp_path):
@@ -51,3 +53,23 @@ def test_early_refresh_keeps_keys_and_already_observed_fields(monkeypatch):
         _updated_rows([previous], [{**new, "net_profit": 4}], session)
     with pytest.raises(EvidenceError, match="changes previously accepted express keys"):
         _updated_rows([previous], [{**new, "revision_seq": 2}], session)
+
+
+def test_bulk_names_quarantine_only_the_verified_non_equity_row(tmp_path, monkeypatch):
+    request = chunk("namechange", start_date="20190101", end_date="20191231")
+    fields = request.fields.split(",")
+    reference = dict(zip(fields, ("X12345.SH", "非上市机构", "20190102", None, "20190102", "其他"), strict=True))
+    traded = {**reference, "ts_code": "600001.SH", "name": "样本"}
+    archive = Archive(tmp_path / "primary")
+    receipt = archive.save(request, status="ok", fields=fields,
+                           items=[[row[field] for field in fields] for row in (reference, traded)])
+    entry = {"ts_code": reference["ts_code"], "name": reference["name"], "source_ref": "https://example.org/notice",
+             "raw_sha256": digest(reference), "response_sha256": receipt.response_sha256}
+    monkeypatch.setitem(NON_EQUITY_NAMES, reference["ts_code"], entry)
+    reviewed = []
+    history = _name_history(archive, {traded["ts_code"]}, [request], reviewed_exclusions=reviewed)
+    assert set(history) == {traded["ts_code"]} and reviewed == [entry]
+    other = Archive(tmp_path / "different_receipt")
+    other.save(request, status="ok", fields=fields, items=[[reference[field] for field in fields]])
+    with pytest.raises(EvidenceError, match="Malformed A-share security code"):
+        _name_history(other, {traded["ts_code"]}, [request])

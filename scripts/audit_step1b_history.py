@@ -192,12 +192,19 @@ def _markdown(summaries, catalogs, refresh=None):
                      f"{cat['notice_unbounded'] + cat['ipo_unbounded']:,} | {derived} | `{cat['snapshot']}` |")
     lines.extend(["", "## 逐项核验事件", "",
                   "事件明细及原始行 SHA-256 保存在关联的月度 JSON。摘牌日期取已归档交易所证券名录。", ""])
+    non_equity_seen = set()
     for s in summaries:
         for month in s["month_reports"]:
             if month["status"] != "accepted":
                 continue
             label = month["first"][:7]
             detail = f"[{label} 月度审计](step1b_backfill_month_{label}.json)"
+            for entry in month.get("instrument_intake", {}).get("verified_non_equity_name_rows", []):
+                if entry["ts_code"] in non_equity_seen:
+                    continue
+                non_equity_seen.add(entry["ts_code"])
+                lines.append(f"- `{entry['ts_code']}` {entry['name']}是非上市主体的名称参考记录。 "
+                             f"{detail} [官方披露]({entry['source_ref']})")
             for event in month.get("mid_month_delisted_exclusions", []):
                 source = DELIST_NOTICE.get(event["ts_code"])
                 link = f" [摘牌公告]({source})" if source else ""
