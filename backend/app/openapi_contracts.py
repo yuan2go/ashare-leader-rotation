@@ -1,18 +1,29 @@
 """Publish isolated phase contracts alongside the historical live OpenAPI document."""
 
+from copy import deepcopy
 from functools import cache
 
 PHASE24_PREFIX = "/api/v1/data-center/phase24/"
 PHASE26_PREFIX = "/api/v1/paper/"
+CATALOG_OVERVIEW = "/api/v1/data-center/overview"
 
 
 def phase23_contract(spec):
-    schemas = spec["components"]["schemas"]
+    schemas = {
+        name: schema for name, schema in spec["components"]["schemas"].items()
+        if not name.startswith(("Phase24", "Phase26", "Paper"))
+    }
+    # Catalog health additions are documented by the separate overview contract.
+    overview = deepcopy(schemas["DataCenterOverview"])
+    properties = overview["properties"]
+    for field in ("lake_coverage", "lake_last_success_at", "lake_diagnostic"):
+        del properties[field]
+    for status in ("busy", "degraded"):
+        properties["lake_status"]["enum"].remove(status)
+    schemas["DataCenterOverview"] = overview
     return spec | {
         "paths": {k: v for k, v in spec["paths"].items() if not k.startswith((PHASE24_PREFIX, PHASE26_PREFIX))},
-        "components": spec["components"] | {
-            "schemas": {k: v for k, v in schemas.items() if not k.startswith(("Phase24", "Phase26", "Paper"))},
-        },
+        "components": spec["components"] | {"schemas": schemas},
     }
 
 
@@ -64,3 +75,10 @@ def install_openapi_contracts(app):
     app.add_api_route(PHASE24_PREFIX + "openapi.json", phase24, include_in_schema=False)
     app.state.phase26_openapi = phase26
     app.add_api_route(PHASE26_PREFIX + "openapi.json", phase26, include_in_schema=False)
+
+    @cache
+    def catalog_overview():
+        return incremental_contract(full(), CATALOG_OVERVIEW, "Data Center Overview", "26.0")
+
+    app.state.catalog_overview_openapi = catalog_overview
+    app.add_api_route("/api/v1/data-center/openapi.json", catalog_overview, include_in_schema=False)

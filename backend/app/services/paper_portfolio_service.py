@@ -60,10 +60,12 @@ CREATE TABLE IF NOT EXISTS paper_fills (
 CREATE INDEX IF NOT EXISTS paper_fills_portfolio_day ON paper_fills(portfolio_id, trade_day);
 CREATE TABLE IF NOT EXISTS paper_nav_daily (
     portfolio_id TEXT NOT NULL REFERENCES paper_portfolios ON DELETE CASCADE, day TEXT NOT NULL,
-    nav_cents INTEGER NOT NULL, cash_cents INTEGER NOT NULL, holdings_value_cents INTEGER NOT NULL,
-    daily_return REAL NOT NULL, benchmark_nav_norm REAL, official_model_nav_norm REAL,
+    nav_cents INTEGER, cash_cents INTEGER NOT NULL, holdings_value_cents INTEGER,
+    daily_return REAL, benchmark_nav_norm REAL, official_model_nav_norm REAL,
     turnover_cents INTEGER NOT NULL, holding_count INTEGER NOT NULL, weak_bond_active INTEGER NOT NULL DEFAULT 0,
     is_provisional INTEGER NOT NULL DEFAULT 0 CHECK(is_provisional IN (0,1)),
+    valuation_status TEXT NOT NULL DEFAULT 'cash' CHECK(valuation_status IN ('cash','priced','stale','unpriceable')),
+    valuation_reason TEXT,
     PRIMARY KEY(portfolio_id,day)
 );
 CREATE TABLE IF NOT EXISTS paper_rebalances (
@@ -90,9 +92,12 @@ BLOCKERS = {"missing_quote": "当日开盘行情尚未入账", "suspended": "开
             "limit_up": "开盘涨停，无法买入", "limit_down": "开盘跌停，无法卖出",
             "below_lot": "目标差额不足一手", "insufficient_cash": "可用资金不足以完成目标订单（含费用）",
             "liquidity_cap": "订单触及前五日均成交额 1% 的上限",
+            "not_constituent": "该股票在执行日已不属于策略成分池，不能买入",
+            "membership_unknown": "缺少该股票执行日的成分资格证据，暂不能买入",
             "t1_locked": "T+1 交收限制，当日买入或未上市送转股暂不可卖出"}
-RETRYABLE_BLOCKERS = {"limit_up", "limit_down", "suspended", "liquidity_cap", "insufficient_cash", "t1_locked"}
-SCHEMA_VERSION = 1
+RETRYABLE_BLOCKERS = {"limit_up", "limit_down", "suspended", "liquidity_cap", "insufficient_cash", "t1_locked",
+                      "membership_unknown"}
+SCHEMA_VERSION = 2
 QDII = observer.NASDAQ
 
 
@@ -113,8 +118,10 @@ def migrate(db):
     version = db.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return
-    if version:
+    if version not in (0, 1):
         raise sqlite3.OperationalError("Unsupported paper database schema version")
+    old_nav = table_columns(db, "paper_nav_daily")
+    rebuild_nav = bool(old_nav and "valuation_status" not in old_nav)
     additions = {
         "paper_portfolios": {"is_default_suite": "INTEGER NOT NULL DEFAULT 0 CHECK(is_default_suite IN (0,1))",
                              "auto_rebalance_since": "TEXT"},
@@ -132,6 +139,8 @@ def migrate(db):
     if rebuild:
         db.execute("ALTER TABLE paper_fills RENAME TO paper_fills_legacy")
         db.execute("DROP INDEX IF EXISTS paper_fills_portfolio_day")
+    if rebuild_nav:
+        db.execute("ALTER TABLE paper_nav_daily RENAME TO paper_nav_legacy")
     for statement in SCHEMA.split(";"):
         if statement.strip():
             db.execute(statement)
@@ -139,6 +148,24 @@ def migrate(db):
         fields = ",".join((*CSV_COLUMNS, "standard_slippage_cents"))
         db.execute(f"INSERT INTO paper_fills ({fields}) SELECT {fields} FROM paper_fills_legacy ORDER BY rowid")
         db.execute("DROP TABLE paper_fills_legacy")
+    if rebuild_nav:
+        # Older provisional totals could silently omit one or all holdings.
+        # Preserve exact marks and cash; provisional totals need their holdings priced again.
+        uncertain = "holding_count>0" if "is_provisional" not in old_nav else (
+            "holding_count>0 AND (is_provisional=1 OR holdings_value_cents<=0)")
+        db.execute(f"""INSERT INTO paper_nav_daily
+            (portfolio_id,day,nav_cents,cash_cents,holdings_value_cents,daily_return,
+             benchmark_nav_norm,official_model_nav_norm,turnover_cents,holding_count,
+             weak_bond_active,is_provisional,valuation_status,valuation_reason)
+            SELECT portfolio_id,day,CASE WHEN NOT ({uncertain}) THEN nav_cents END,cash_cents,
+                   CASE WHEN NOT ({uncertain}) THEN holdings_value_cents END,
+                   CASE WHEN NOT ({uncertain}) AND
+                        NOT LAG(({uncertain}),1,0) OVER (PARTITION BY portfolio_id ORDER BY day) THEN daily_return END,
+                   benchmark_nav_norm,official_model_nav_norm,turnover_cents,holding_count,weak_bond_active,
+                   ({uncertain}),CASE WHEN {uncertain} THEN 'unpriceable' WHEN holding_count=0 THEN 'cash' ELSE 'priced' END,
+                   CASE WHEN {uncertain} THEN '旧账本缺少逐项估值证据' END
+            FROM paper_nav_legacy""")
+        db.execute("DROP TABLE paper_nav_legacy")
     db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
 
 
@@ -181,9 +208,38 @@ def positions(db, uid):
     return {r["code"]: r for r in rows(db, "SELECT * FROM paper_positions WHERE portfolio_id=? ORDER BY code", (uid,))}
 
 
-def curve_rows(db, uid):
-    return [{"is_provisional": False} | row for row in rows(
-        db, "SELECT * FROM paper_nav_daily WHERE portfolio_id=? ORDER BY day", (uid,))]
+def curve_rows(db, uid, market=None):
+    curve = rows(db, "SELECT * FROM paper_nav_daily WHERE portfolio_id=? ORDER BY day", (uid,))
+    if not curve:
+        held = positions(db, uid) if market is not None else {}
+        if held:
+            # An imported position snapshot may predate the first stored NAV.
+            account = account_row(db, uid)
+            day = max(p["updated_day"] for p in held.values())
+            value, status, reason = marked_value(market, day, held)
+            nav = account["cash_cents"] + value if value is not None else None
+            return [dict(day=day, nav_cents=nav, cash_cents=account["cash_cents"], holdings_value_cents=value,
+                         daily_return=None, benchmark_nav_norm=None, official_model_nav_norm=None, turnover_cents=0,
+                         holding_count=len(held), weak_bond_active=observer.BOND in held,
+                         is_provisional=status in ("stale", "unpriceable"), valuation_status=status, valuation_reason=reason)]
+        return curve
+    if "valuation_status" in curve[0]:
+        return curve
+    # A read-only request must also recognize pre-migration provisional subtotals.
+    previous_unknown = False
+    for row in curve:
+        unknown = bool(row["holding_count"] and (row.get("is_provisional", True) or not row["holdings_value_cents"]))
+        row.update(is_provisional=unknown, valuation_status="unpriceable" if unknown else
+                   "priced" if row["holding_count"] else "cash",
+                   valuation_reason="旧账本缺少逐项估值证据" if unknown else None)
+        if unknown:
+            row.update(nav_cents=None, holdings_value_cents=None)
+        if previous_unknown or unknown:
+            row["daily_return"] = None
+        previous_unknown = unknown
+    if market is not None and any(p["is_provisional"] for p in curve):
+        revalue_rows(db, account_row(db, uid), market, curve)
+    return curve
 
 
 def fill_rows(db, uid):
@@ -385,7 +441,7 @@ def models(settings):
 
 def portfolio_view(db, account, market, curve=None):
     uid = account["id"]
-    curve = curve if curve is not None else curve_rows(db, uid)
+    curve = curve if curve is not None else curve_rows(db, uid, market)
     model = market.model(account["model_key"])
     latest = model.latest
     applied = rebalance_row(db, uid, latest.day) if latest else None
@@ -393,6 +449,8 @@ def portfolio_view(db, account, market, curve=None):
     capital, _, note = model.reference(account["initial_cash_cents"])
     metrics = performance(curve, account["initial_cash_cents"])
     return account | dict(nav_cents=curve[-1]["nav_cents"] if curve else account["cash_cents"],
+                          valuation_status=curve[-1]["valuation_status"] if curve else "cash",
+                          valuation_reason=curve[-1]["valuation_reason"] if curve else None,
                           is_default_suite=bool(account.get("is_default_suite", 0)),
                           total_return_pct=metrics["total_return_pct"], max_drawdown_pct=metrics["max_drawdown_pct"],
                           auto_rebalance_since=account.get("auto_rebalance_since"),
@@ -434,8 +492,7 @@ def slipped(opening, limit, side, mode):
     return stress_price(opening, limit, sell=side == "SELL", bps=7)
 
 
-def order_capacity(market, day, code, shares, price, *, etf, fractional=False):
-    cap = market.adv_cap(day, code)
+def order_capacity(shares, price, cap, *, etf, fractional=False):
     if fractional:
         # Apply the same cents limit while retaining the fractional comparator's share precision.
         filled = shares if cap is None else min(shares, cap * (10 if etf else 1) / price)
@@ -469,21 +526,23 @@ def starting_signal(market, model, start):
 
 
 def plan_orders(market, day, signal, held, cash, mode, overrides, today_bought=None, only_codes=None, *,
-                min_trade_cents=0, min_drift_pct=0):
+                min_trade_cents=0, min_drift_pct=0, traded_cents=None, constituent_required=False):
     prior = max((d for d in market.days if d < day), default=signal.day)
     targets = {t.code: t for t in signal.targets if t.weight > 0 and market.delisted.get(t.code, "9999") > day}
     allowed = scoped_codes(signal, held) if only_codes is None else only_codes
     union = sorted((held.keys() | targets.keys()) & allowed)
     today_bought = today_bought or {}
+    traded_cents = traded_cents or {}
     assets = {code: p["asset_class"] for code, p in held.items()} | {code: t.asset_class for code, t in targets.items()}
     marks = {code: opening_mark(market, day, prior, code, etf=assets[code] == "etf") for code in assets}
     nav = cash + sum(notional(marks[code], p["shares"], p["asset_class"] == "etf") for code, p in held.items())
     orders, legs, blockers = [], [], []
     skipped, required = [], set()
+    ineligible_buys = set()
     opening_cash = cash
 
-    def block(code, side, reason):
-        blockers.append(dict(code=code, side=side, reason=reason, detail=BLOCKERS[reason]))
+    def block(code, side, reason, detail=None):
+        blockers.append(dict(code=code, side=side, reason=reason, detail=detail or BLOCKERS[reason]))
 
     for code in union:
         current, target = held.get(code), targets.get(code)
@@ -492,7 +551,10 @@ def plan_orders(market, day, signal, held, cash, mode, overrides, today_bought=N
         mark = marks[code]
         bar = market.bar(day, code)
         if target and not mark:
-            block(code, "BUY", "suspended" if bar else "missing_quote")
+            reason = market.buy_blocker(day, code, constituent_required=constituent_required, etf=etf) if not n else None
+            if reason:
+                ineligible_buys.add(code)
+            block(code, "BUY", reason or ("suspended" if bar else "missing_quote"))
             continue
         # Position targets use the open or the last known mark for suspended instruments.
         amount = int((Decimal(nav) * Decimal(str(target.weight))).to_integral_value(ROUND_HALF_UP)) if target else 0
@@ -503,6 +565,10 @@ def plan_orders(market, day, signal, held, cash, mode, overrides, today_bought=N
             block(code, "BUY", "below_lot")
         if delta:
             side = "SELL" if delta < 0 else "BUY"
+            if delta > 0 and (reason := market.buy_blocker(day, code, constituent_required=constituent_required, etf=etf)):
+                ineligible_buys.add(code)
+                block(code, side, reason)
+                continue
             # Only full exits can include an odd lot.
             quantity = abs(delta) if not want else abs(delta) // 100 * 100
             t1_locked = False
@@ -532,7 +598,7 @@ def plan_orders(market, day, signal, held, cash, mode, overrides, today_bought=N
                 block(code, side, "below_lot")
 
     planned_codes = {code for _, code, *_ in orders}
-    if set(overrides) - planned_codes:
+    if set(overrides) - planned_codes - ineligible_buys:
         raise HTTPException(422, "覆写标的须属于本次差额调仓单")
 
     # Cash released from all executable sells is usable before any buy.
@@ -560,9 +626,14 @@ def plan_orders(market, day, signal, held, cash, mode, overrides, today_bought=N
         if price <= 0:
             block(code, side, "limit_down")
             continue
-        quantity, clipped = order_capacity(market, day, code, quantity, price, etf=etf)
+        cap = market.adv_cap(day, code)
+        remaining = None if cap is None else max(0, cap - traded_cents.get(code, 0))
+        if remaining is not None and remaining < notional(price, 100, etf):
+            quantity, clipped = 0, True
+        else:
+            quantity, clipped = order_capacity(quantity, price, remaining, etf=etf)
         if clipped:
-            block(code, side, "liquidity_cap")
+            block(code, side, "liquidity_cap", f"{BLOCKERS['liquidity_cap']}，下单前当日剩余额度 {remaining} 分")
         if not sell:
             funded = affordable(price, cash, quantity, day, etf=etf, transfer=True)
             if funded < quantity:
@@ -586,7 +657,8 @@ def plan_orders(market, day, signal, held, cash, mode, overrides, today_bought=N
     if required and any(side == "SELL" for _, side, *_ in skipped):
         # A skipped sale can remove cash that would fund a new position. Preserve
         # the original executable legs if either mandatory side would fill less.
-        original = plan_orders(market, day, signal, held, opening_cash, mode, overrides, today_bought, only_codes)
+        original = plan_orders(market, day, signal, held, opening_cash, mode, overrides, today_bought, only_codes,
+                               traded_cents=traded_cents, constituent_required=constituent_required)
         filled = {leg["code"]: leg["shares"] for leg in legs}
         if any(leg["code"] in required and filled.get(leg["code"], 0) < leg["shares"]
                for leg in original["diff_legs"]):
@@ -627,20 +699,25 @@ def save_plan(db, account, plan, reason, overrides):
         save_fill(db, uid, day, plan["signal_day"], leg, "manual_override" if leg["code"] in overrides else reason)
     for code in {leg["code"] for leg in legs}:
         save_position(db, uid, code, held, day)
+    save_rebalance_status(db, uid, plan)
+    account["cash_cents"] = plan["estimated_cash_after_cents"]
+    account["updated_at"] = now()
+    db.execute("UPDATE paper_portfolios SET cash_cents=?,updated_at=? WHERE id=?",
+               (account["cash_cents"], account["updated_at"], uid))
+
+
+def save_rebalance_status(db, uid, plan):
     retry = sorted({b["code"] for b in plan["blockers"] if b["reason"] in RETRYABLE_BLOCKERS | {"missing_quote"}})
     prior = rebalance_row(db, uid, plan["signal_day"])
-    state = ("partial" if legs or (prior and prior["status"] == "partial") else "pending_retry") if retry else "completed"
+    partially_filled = plan["diff_legs"] or (prior and prior["status"] == "partial")
+    state = ("partial" if partially_filled else "pending_retry") if retry else "completed"
     db.execute("""UPDATE paper_rebalances SET status='completed',retry_codes='[]'
                   WHERE portfolio_id=? AND signal_day<? AND status!='completed'""", (uid, plan["signal_day"]))
     db.execute("""INSERT INTO paper_rebalances (portfolio_id,signal_day,trade_day,weak_bond_active,status,retry_codes)
                   VALUES(?,?,?,?,?,?) ON CONFLICT(portfolio_id,signal_day) DO UPDATE SET
                   trade_day=excluded.trade_day,weak_bond_active=excluded.weak_bond_active,
                   status=excluded.status,retry_codes=excluded.retry_codes""",
-               (uid, plan["signal_day"], day, plan["weak_bond_active"], state, json.dumps(retry)))
-    account["cash_cents"] = plan["estimated_cash_after_cents"]
-    account["updated_at"] = now()
-    db.execute("UPDATE paper_portfolios SET cash_cents=?,updated_at=? WHERE id=?",
-               (account["cash_cents"], account["updated_at"], uid))
+               (uid, plan["signal_day"], plan["trade_day"], plan["weak_bond_active"], state, json.dumps(retry)))
 
 
 def check_model(market, key):
@@ -713,9 +790,12 @@ def build_plan(db, account, market, payload, *, settings, signal=None, day=None,
         """, (uid, signal.day)).fetchone()
         if signal.weak_bond != bool(previous_regime and previous_regime[0]):
             min_trade_cents = min_drift_pct = 0
+    traded_cents = dict(db.execute("""SELECT code,SUM(gross_cents) FROM paper_fills
+                                      WHERE portfolio_id=? AND trade_day=? GROUP BY code""", (uid, day)))
     base = plan_orders(market, day, signal, held, account["cash_cents"], account["slippage_mode"], overrides,
                        sale_locks(db, uid, day, staged), retry_codes,
-                       min_trade_cents=min_trade_cents, min_drift_pct=min_drift_pct)
+                       min_trade_cents=min_trade_cents, min_drift_pct=min_drift_pct, traded_cents=traded_cents,
+                       constituent_required=model.constituent_required)
     token = sha256(json.dumps([uid, signal.day, day, account["updated_at"], sorted((p["code"], p["shares"]) for p in held.values()),
                                [(t.code, t.weight) for t in signal.targets], overrides, base], sort_keys=True).encode()).hexdigest()
     if payload and payload.preview_token and token != payload.preview_token:
@@ -725,8 +805,8 @@ def build_plan(db, account, market, payload, *, settings, signal=None, day=None,
 
 def mark_day(db, account, market, model, day, held):
     uid = account["id"]
-    values, provisional = marked_value(market, day, held)
-    nav = account["cash_cents"] + values
+    values, status, reason = marked_value(market, day, held)
+    nav = account["cash_cents"] + values if values is not None else None
     prev = db.execute("SELECT nav_cents FROM paper_nav_daily WHERE portfolio_id=? AND day<? ORDER BY day DESC LIMIT 1",
                       (uid, day)).fetchone()
     base = prev[0] if prev else account["initial_cash_cents"]
@@ -739,12 +819,12 @@ def mark_day(db, account, market, model, day, held):
     official = series.get(day)
     db.execute("""INSERT OR REPLACE INTO paper_nav_daily
                (portfolio_id,day,nav_cents,cash_cents,holdings_value_cents,daily_return,benchmark_nav_norm,
-                official_model_nav_norm,turnover_cents,holding_count,weak_bond_active,is_provisional)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-               (uid, day, nav, account["cash_cents"], values, nav / base - 1 if base else 0,
+                official_model_nav_norm,turnover_cents,holding_count,weak_bond_active,is_provisional,valuation_status,valuation_reason)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               (uid, day, nav, account["cash_cents"], values, nav / base - 1 if nav is not None and base else None,
                 benchmark / benchmark_base if benchmark and benchmark_base else None,
                 official / official_base if official and official_base else None, turnover, len(held),
-                int(observer.BOND in held), provisional))
+                int(observer.BOND in held), status in ("stale", "unpriceable"), status, reason))
     if not account["last_synced_day"] or day > account["last_synced_day"]:
         account["last_synced_day"] = day
         db.execute("UPDATE paper_portfolios SET last_synced_day=? WHERE id=?", (day, uid))
@@ -805,55 +885,77 @@ def reconcile_official(db, account, model):
 
 
 def marked_value(market, day, held):
-    value = provisional = 0
-    for code, p in held.items():
-        etf = p["asset_class"] == "etf"
+    total, missing, stale = 0, [], []
+    for code, position in held.items():
+        etf = position["asset_class"] == "etf"
         price, quoted = market.close(day, code, etf=etf)
-        value += notional(price or 0, p["shares"], etf)
-        provisional |= quoted != day
-    return value, int(provisional)
+        if price is None:
+            missing.append(code)
+        else:
+            total += notional(price, position["shares"], etf)
+            if quoted != day:
+                stale.append(code)
+    if missing:
+        return None, "unpriceable", "缺少持仓报价：" + "、".join(sorted(missing))
+    if stale:
+        return total, "stale", "持仓沿用旧价：" + "、".join(sorted(stale))
+    return total, "priced" if held else "cash", None
+
+
+def revalue_rows(db, account, market, curve):
+    """Reconstruct close holdings backwards from the persisted position snapshot."""
+    uid = account["id"]
+    held = positions(db, uid)
+    assets = {code: p["asset_class"] for code, p in held.items()}
+    changes = []
+    for fill in fill_rows(db, uid):
+        assets[fill["code"]] = fill["asset_class"]
+        delta = fill["shares"] if fill["side"] == "BUY" else -fill["shares"]
+        changes.append((fill["trade_day"], fill["code"], delta))
+    changes.extend((a["day"], a["code"], a["shares_delta"]) for a in action_rows(db, uid)
+                   if a["action_type"] in ("split", "bonus"))
+    changes.sort()
+    changed = set()
+    for row in reversed(curve):
+        day = row["day"]
+        while changes and changes[-1][0] > day:
+            _, code, delta = changes.pop()
+            p = held.setdefault(code, {"shares": 0, "asset_class": assets.get(code)})
+            p["shares"] -= delta
+            if not p["shares"]:
+                del held[code]
+        if not row["is_provisional"]:
+            continue
+        if len(held) != row["holding_count"] or any(p["shares"] <= 0 or not p["asset_class"] for p in held.values()):
+            value, status, reason = None, "unpriceable", "缺少完整的历史持仓数量证据"
+        else:
+            value, status, reason = marked_value(market, day, held)
+        mark = dict(holdings_value_cents=value, nav_cents=row["cash_cents"] + value if value is not None else None,
+                    valuation_status=status, valuation_reason=reason, is_provisional=status in ("stale", "unpriceable"))
+        if any(row[k] != v for k, v in mark.items()):
+            row.update(mark)
+            changed.add(day)
+    updates = []
+    previous = account["initial_cash_cents"]
+    for row in curve:
+        nav = row["nav_cents"]
+        daily = nav / previous - 1 if nav is not None and previous else None
+        if daily != row["daily_return"] or row["day"] in changed:
+            row["daily_return"] = daily
+            updates.append(row)
+        previous = nav
+    return updates
 
 
 def repair_provisional_marks(db, account, market):
     uid = account["id"]
-    first, = db.execute("SELECT MIN(day) FROM paper_nav_daily WHERE portfolio_id=? AND is_provisional=1", (uid,)).fetchone()
-    if first is None:
+    if not db.execute("SELECT 1 FROM paper_nav_daily WHERE portfolio_id=? AND is_provisional=1 LIMIT 1",
+                      (uid,)).fetchone():
         return 0
-    held, entries = {}, {}
-    for action in action_rows(db, uid):
-        if action["action_type"] in {"bonus", "split"}:
-            entries.setdefault(action["day"], []).append(action)
-    for fill in fill_rows(db, uid):
-        entries.setdefault(fill["trade_day"], []).append(fill)
-    previous = account["initial_cash_cents"]
-    changed = 0
-    for row in curve_rows(db, uid):
-        day = row["day"]
-        for entry in entries.get(day, ()):
-            code = entry["code"]
-            if "shares_delta" in entry:
-                held[code]["shares"] += entry["shares_delta"]
-            elif entry["side"] == "BUY":
-                position = held.setdefault(code, {"asset_class": entry["asset_class"], "shares": 0})
-                position["shares"] += entry["shares"]
-            else:
-                held[code]["shares"] -= entry["shares"]
-            if not held[code]["shares"]:
-                held.pop(code)
-        nav = row["nav_cents"]
-        if day >= first:
-            value, provisional = marked_value(market, day, held) if row["is_provisional"] else (row["holdings_value_cents"], 0)
-            if not provisional:
-                nav = row["cash_cents"] + value
-            else:
-                value = row["holdings_value_cents"]
-            daily = nav / previous - 1 if previous else 0
-            if (nav, daily, provisional) != (row["nav_cents"], row["daily_return"], row["is_provisional"]):
-                db.execute("""UPDATE paper_nav_daily SET nav_cents=?,holdings_value_cents=?,daily_return=?,is_provisional=?
-                              WHERE portfolio_id=? AND day=?""", (nav, value, daily, provisional, uid, day))
-                changed += 1
-        previous = nav
-    return changed
+    return db.executemany("""UPDATE paper_nav_daily SET nav_cents=:nav_cents,holdings_value_cents=:holdings_value_cents,
+        daily_return=:daily_return,is_provisional=:is_provisional,valuation_status=:valuation_status,
+        valuation_reason=:valuation_reason WHERE portfolio_id=:portfolio_id AND day=:day""",
+        revalue_rows(db, account, market, curve_rows(db, uid))).rowcount
 
 
 def portfolio_start(market, payload):
@@ -994,7 +1096,10 @@ def rebalance(settings, uid, payload, *, execute):
                     or any(b["reason"] == "missing_quote" for b in plan["blockers"])):
                 conflict = {"message": "本次调仓受阻", "blockers": plan["blockers"]}
             started = db.execute("SELECT 1 FROM paper_fills WHERE portfolio_id=? LIMIT 1", (uid,)).fetchone()
-            if not conflict or (not plan["diff_legs"] and any(
+            if not plan["diff_legs"] and any(b["reason"] in {"liquidity_cap", "not_constituent", "membership_unknown"}
+                                             for b in plan["blockers"]):
+                save_rebalance_status(db, uid, plan)
+            elif not conflict or (not plan["diff_legs"] and any(
                     b["reason"] in RETRYABLE_BLOCKERS | {"missing_quote"} for b in plan["blockers"])):
                 previous = account["last_synced_day"] or account["start_day"]
                 gap = next((d for d in market.days if previous < d < day), None)
@@ -1018,8 +1123,8 @@ def sync(settings, *, default_suite_only=False):
         condition = " AND is_default_suite=1" if default_suite_only else ""
         for account in rows(db, "SELECT * FROM paper_portfolios WHERE status='active'" + condition + " ORDER BY id"):
             uid = account["id"]
-            if market.view is None and not market.bars:
-                result["skipped"][uid] = "缺少本地盯市行情"
+            if not market.days:
+                result["skipped"][uid] = "缺少已入账交易日"
                 continue
             start = next((d for d in market.days if d > (account["last_synced_day"] or "")), None)
             model = market.model(account["model_key"])
@@ -1054,7 +1159,7 @@ def fills(settings, uid, *, offset, limit, export):
 
 
 def ledger_positions(db, account, market, model, curve):
-    day = account["last_synced_day"] or account["start_day"]
+    day = curve[-1]["day"] if curve else account["last_synced_day"] or account["start_day"]
     nav = curve[-1]["nav_cents"] if curve else account["cash_cents"]
     assets = {"股票": 0., "宽基 ETF": 0., "黄金": 0., "纳指": 0., "国债": 0., "现金": 100 * account["cash_cents"] / nav if nav else 0}
     industries, result = {}, []
@@ -1063,16 +1168,22 @@ def ledger_positions(db, account, market, model, curve):
         code = p["code"]
         etf = p["asset_class"] == "etf"
         mark, mark_day = market.close(day, code, etf=etf)
-        value = notional(mark, p["shares"], etf) if mark else 0
-        weight = 100 * value / nav if nav else 0
+        value = notional(mark, p["shares"], etf) if mark is not None else None
+        weight = 100 * value / nav if nav and value is not None else None
         industry = market.industry(day, code) if not etf else ""
         category = {observer.GOLD: "黄金", QDII: "纳指", observer.BOND: "国债"}.get(code, "宽基 ETF") if etf else "股票"
-        assets[category] += weight
+        if weight is not None:
+            assets[category] += weight
         if not etf:
-            industries[industry] = industries.get(industry, 0) + weight
+            industries[industry] = industries.get(industry, 0) + weight if weight is not None else None
         result.append(p | dict(last_price_rmb=mark / (1000 if etf else 100) if mark else None,
                                mark_day=mark_day, market_value_cents=value, weight_pct=weight,
+                               valuation_status="unpriceable" if mark is None else "stale" if mark_day != day else "priced",
+                               valuation_reason="缺少报价" if mark is None else "沿用旧价" if mark_day != day else None,
                                in_model_target=code in current_targets, industry=industry))
+    if nav is None:
+        assets = dict.fromkeys(assets)
+        industries = dict.fromkeys(industries)
     return result, assets, industries
 
 
@@ -1080,16 +1191,23 @@ def analytics(settings, uid):
     market = load_market(settings)
     with connection(settings) as db:
         account = account_row(db, uid)
-        curve = curve_rows(db, uid)
+        curve = curve_rows(db, uid, market)
         trades = fill_rows(db, uid)
         model = market.model(account["model_key"])
         current, assets, industries = ledger_positions(db, account, market, model, curve)
         fifo_stats, pnl = fifo(trades, current, market.days, action_rows(db, uid))
         for p in current:
-            cost = pnl[p["code"]]["open_cost_cents"]
-            p["avg_cost_rmb"] = cost / p["shares"] / 100
-            p["unrealized_pnl_cents"] = pnl[p["code"]]["unrealized_pnl_cents"]
-        ranking = sorted(pnl.values(), key=lambda p: (p["total_pnl_cents"], p["code"]))
+            entry = pnl.get(p["code"])
+            if entry:
+                p["avg_cost_rmb"] = entry["open_cost_cents"] / p["shares"] / 100
+                p["unrealized_pnl_cents"] = entry["unrealized_pnl_cents"]
+            else:
+                # Imported opening positions can lack a FIFO acquisition journal.
+                p["avg_cost_rmb"] = p["avg_cost_cents"] / 100
+                value = p["market_value_cents"]
+                p["unrealized_pnl_cents"] = value - p["avg_cost_cents"] * p["shares"] if value is not None else None
+        ranking = sorted((p for p in pnl.values() if p["total_pnl_cents"] is not None),
+                         key=lambda p: (p["total_pnl_cents"], p["code"]))
         return dict(portfolio=portfolio_view(db, account, market, curve), curve=curve,
                     metrics=performance(curve, account["initial_cash_cents"], trades),
                     positions=current, assets=assets, industries=industries, fifo=fifo_stats,
@@ -1102,7 +1220,7 @@ def compare(settings, ids, align):
     market = load_market(settings)
     with connection(settings) as db:
         accounts = [account_row(db, uid) for uid in ids]
-        curves = [curve_rows(db, uid) for uid in ids]
+        curves = [curve_rows(db, uid, market) for uid in ids]
         intersection = set.intersection(*({p["day"] for p in curve} for curve in curves))
         common_start, common_end = (min(intersection), max(intersection)) if intersection else (None, None)
         items = []
@@ -1118,14 +1236,16 @@ def compare(settings, ids, align):
             benchmark = next((p["benchmark_nav_norm"] for p in curve if p["benchmark_nav_norm"]), None)
             points = []
             for p in curve:
-                peak = max(peak, p["nav_cents"])
-                points.append(dict(day=p["day"], nav_norm=p["nav_cents"] / capital,
+                nav = p["nav_cents"]
+                peak = max(peak, nav) if nav is not None and peak is not None else None
+                points.append(dict(day=p["day"], nav_norm=nav / capital if nav is not None and capital else None,
+                                   valuation_status=p["valuation_status"], valuation_reason=p["valuation_reason"],
                                    benchmark_nav_norm=p["benchmark_nav_norm"] / benchmark
                                    if benchmark and p["benchmark_nav_norm"] else None,
-                                   drawdown_pct=100 * (p["nav_cents"] / peak - 1)))
+                                   drawdown_pct=100 * (nav / peak - 1) if peak else None))
             overlap = [p for p in curve if p["official_model_nav_norm"]]
             gap = None
-            if len(overlap) >= 2:
+            if len(overlap) >= 2 and overlap[0]["nav_cents"] and all(p["nav_cents"] is not None for p in curve):
                 first, last = overlap[0], overlap[-1]
                 gap = 1e4 * (last["nav_cents"] / first["nav_cents"] -
                              last["official_model_nav_norm"] / first["official_model_nav_norm"])
