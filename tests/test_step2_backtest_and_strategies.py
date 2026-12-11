@@ -6,14 +6,20 @@ import hashlib
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 import pyarrow as pa
 import pytest
 
 from alpha_lake.backtest import protocol
 from alpha_lake.backtest.engine import Bar, D, Engine, buy_lot, fees
 from alpha_lake.backtest.market import Market, benchmark
-from alpha_lake.catalog import SnapshotError, create_snapshot_manifest, open_snapshot_views, write_partition
-from alpha_lake.schemas import SCHEMAS
+from alpha_lake.catalog import (
+    SnapshotError, combine_snapshots, create_snapshot_manifest, open_snapshot_views,
+    register_parquet_views, verify_snapshot_manifest, write_partition,
+)
+from alpha_lake.schemas import EXPRESS_SCHEMA_V1, SCHEMAS
+from alpha_lake.step1b_events import EventWindow, build_event_rows
+from alpha_lake.step1b_source import Archive, digest
 from alpha_lake.strategies import regime_breadth as regime
 from alpha_lake.strategies import track_b_staggered as track_b
 from alpha_lake.strategies import track_c_pead_orj as track_c
@@ -148,7 +154,7 @@ def make_market(n, overrides=None, extra_events=()):
             })
             previous = closed
     events = [make_event(sessions, 25, codes[0]), make_event(sessions, 36, codes[0], stage="express",
-                                                          yoy_net_profit=100)]
+                                                          net_profit_yoy_pct=100)]
     if n >= 60:
         events.append(make_event(sessions, 59, codes[0], period=date(2022, 3, 31)))
     if n > 67:
@@ -249,7 +255,7 @@ def test_c_financial_disclosure_veto_and_date_only_ambiguity():
     later = make_event(days, 24, code)
     ambiguous = "000008.SZ"
     same_date = [make_event(days, 25, ambiguous), make_event(days, 25, ambiguous, stage="express",
-                                                          yoy_net_profit=99)]
+                                                          net_profit_yoy_pct=99)]
     market = make_market(55, extra_events=[first, later, *same_date])
     tape, diagnostics = track_c.signals(market, "index_proxy")
     assert {event.code for event in tape["C1"]} == {"000001.SZ"}
@@ -335,3 +341,59 @@ def test_is_snapshot_scope_does_not_open_any_oos_parquet_bytes(tmp_path):
     path.unlink()
     db, _ = open_snapshot_views(tmp_path, through=protocol.IS_END)
     db.close()
+
+
+def test_archived_express_amount_and_growth_units_reach_c1_through_parquet(tmp_path):
+    market = make_market(55)
+    j = 23
+    day, announced = market.sessions[j], market.sessions[j - 1]
+    period = date(2021, 12, 31)
+    leaf = EventWindow("express", announced, announced, exact_announcement_date=True)
+    part = leaf.request
+    archive = Archive(tmp_path / "archive")
+    codes = [f"{i:06d}.SZ" for i in range(2, 8)]
+    base = {"ann_date": announced.strftime("%Y%m%d"), "end_date": period.strftime("%Y%m%d"),
+            "n_income": 100_000_000, "yoy_net_profit": 75_000_000}
+    inputs = [dict(base, ts_code=code, yoy_dedu_np=value) for code, value in zip(
+        codes[:5], (30.0, 29.99, 0.30, None, "NaN"), strict=True,
+    )]
+    fields = part.fields.split(",")
+    assert fields[-2:] == ["yoy_net_profit", "yoy_dedu_np"]
+    archive.save(part, status="ok", fields=fields, items=([row.get(key) for key in fields] for row in inputs))
+    membership = {day: {"000905.SH": (None, dict.fromkeys(codes, 1.0))}}
+    tables, issues, _ = build_event_rows(archive, [leaf], membership, market.sessions)
+    assert not issues
+    rows = tables["events_express"]
+    assert [row["net_profit_yoy_pct"] for row in rows] == [30.0, 29.99, 0.30, None, None]
+    assert all(row["yoy_net_profit"] == 75_000_000 for row in rows)
+    assert rows[0]["raw_sha256"] == digest({field: inputs[0].get(field) for field in fields})
+
+    legacy_row = {**rows[-1], "ts_code": codes[-1], "event_id": f"express:{codes[-1]}:{period}"}
+    legacy_root = tmp_path / "legacy"
+    partition = {"year": str(announced.year), "month": f"{announced.month:02}"}
+    legacy_file = legacy_root / "events_express" / f"year={partition['year']}" / f"month={partition['month']}" / "part-000.parquet"
+    legacy_file.parent.mkdir(parents=True)
+    pq.write_table(pa.Table.from_pylist([legacy_row], schema=EXPRESS_SCHEMA_V1), legacy_file)
+    legacy = create_snapshot_manifest(legacy_root)
+    with register_parquet_views(legacy_root) as db:
+        assert db.sql("SELECT yoy_net_profit, net_profit_yoy_pct FROM events_express").fetchone() == (None, None)
+
+    modern_root = tmp_path / "modern"
+    new_table = pa.Table.from_pylist(rows, schema=SCHEMAS["events_express"])
+    assert new_table.schema.metadata[b"alpha_lake.schema_version"] == b"2"
+    write_partition(modern_root, "events_express", partition, new_table)
+    create_snapshot_manifest(modern_root)
+    combined = tmp_path / "combined"
+    combine_snapshots(combined, [legacy_root, modern_root])
+    with register_parquet_views(combined) as db:
+        relation = db.sql("SELECT * FROM events_express ORDER BY ts_code")
+        market.events = tuple(dict(zip(relation.columns, row)) for row in relation.fetchall())
+    assert verify_snapshot_manifest(legacy_root) == legacy
+    assert len(market.events) == 6 and market.events[-1]["net_profit_yoy_pct"] is None
+
+    tape, audit = track_c.signals(market, "index_proxy")
+    assert audit["express_with_yoy"] == audit["express_without_yoy"] == 3
+    signal, = tape["C1"]
+    assert (signal.code, signal.entry, signal.evidence) == (codes[0], j, 30.0)
+    first_fill = track_c.run(market, tape["C1"], "C1").fills[0]
+    assert first_fill.side == "buy" and first_fill.session == day and first_fill.code == codes[0]

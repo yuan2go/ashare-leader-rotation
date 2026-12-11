@@ -41,9 +41,10 @@ class DatasetContract:
 def contract(
     name: str, layer: int, source: str, fields: list[pa.Field], primary_key: tuple[str, ...],
     *, date_field: str = "trade_date", partition_keys: tuple[str, ...] = CALENDAR_PARTITIONS,
+    schema_version: str = SCHEMA_VERSION,
 ) -> DatasetContract:
     metadata = {
-        "alpha_lake.schema_version": SCHEMA_VERSION,
+        "alpha_lake.schema_version": schema_version,
         "alpha_lake.dataset": name,
         "alpha_lake.layer": str(layer),
         "alpha_lake.source": source,
@@ -66,8 +67,19 @@ EVENTS = [
 ]
 
 
-def event_contract(name: str, source: str, payload: list[pa.Field]) -> DatasetContract:
-    return contract(name, 2, source, EVENTS + payload, ("event_id", "revision_seq"), date_field="ann_date")
+def event_contract(
+    name: str, source: str, payload: list[pa.Field], *, schema_version: str = SCHEMA_VERSION,
+) -> DatasetContract:
+    return contract(name, 2, source, EVENTS + payload, ("event_id", "revision_seq"), date_field="ann_date",
+                    schema_version=schema_version)
+
+
+EXPRESS_FIELDS_V1 = [
+    *[optional(name, FLOAT) for name in ("revenue", "net_profit", "deducted_net_profit", "eps")], optional("summary"),
+]
+EXPRESS_NEW_FIELDS = ("yoy_net_profit", "net_profit_yoy_pct")
+EXPRESS_SOURCE = "tushare:express_vip/express; exchange disclosure evidence"
+EXPRESS_SCHEMA_V1 = event_contract("events_express", EXPRESS_SOURCE, EXPRESS_FIELDS_V1).schema
 
 
 DATASETS = {item.name: item for item in (
@@ -106,9 +118,9 @@ DATASETS = {item.name: item for item in (
             "p_change_min", "p_change_max", "net_profit_min", "net_profit_max",
         )], optional("summary"),
     ]),
-    event_contract("events_express", "tushare:express_vip/express; exchange disclosure evidence", [
-        *[optional(name, FLOAT) for name in ("revenue", "net_profit", "deducted_net_profit", "eps")], optional("summary"),
-    ]),
+    event_contract("events_express", EXPRESS_SOURCE, [
+        *EXPRESS_FIELDS_V1, *[optional(name, FLOAT) for name in EXPRESS_NEW_FIELDS],
+    ], schema_version="2"),
     event_contract("events_disclosure", "tushare:disclosure_date; exchange disclosure evidence", [
         optional("scheduled_disclosure_date", DATE), optional("actual_disclosure_date", DATE),
         optional("disclosure_revision_date", DATE),
@@ -127,8 +139,10 @@ DATASETS = {item.name: item for item in (
 SCHEMAS = {name: item.schema for name, item in DATASETS.items()}
 
 
-def validate_schema(dataset: str, schema: pa.Schema) -> None:
+def validate_schema(dataset: str, schema: pa.Schema, *, allow_legacy: bool = False) -> None:
     expected = DATASETS[dataset].schema
+    if dataset == "events_express" and allow_legacy and schema.names == EXPRESS_SCHEMA_V1.names:
+        expected = EXPRESS_SCHEMA_V1
     if not schema.equals(expected, check_metadata=False) or any(
         (schema.metadata or {}).get(key) != value for key, value in expected.metadata.items()
     ):

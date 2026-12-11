@@ -15,7 +15,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
-from .schemas import DATASETS, validate_schema, validate_table
+from .schemas import DATASETS, EXPRESS_NEW_FIELDS, validate_schema, validate_table
 
 MANIFEST_NAME = "snapshot_manifest.json"
 MANIFEST_VERSION = 1
@@ -131,7 +131,7 @@ def _inventory(root: Path, through: date | None = None) -> dict[str, Path]:
 def _describe(relative: str, path: Path, digest: str) -> dict:
     dataset, partition = _split_partition(Path(relative))
     info = pq.ParquetFile(path)
-    validate_schema(dataset, info.schema_arrow)
+    validate_schema(dataset, info.schema_arrow, allow_legacy=True)
     date_field = DATASETS[dataset].date_field
     date_field_index = info.schema_arrow.get_field_index(date_field)
     min_dates, max_dates, exchanges = [], [], set()
@@ -179,13 +179,26 @@ def _sources(root: Path, files: list[dict]) -> dict[str, list[str]]:
     return sources
 
 
+def _read_dataset(connection, dataset: str, paths: list[str]):
+    is_express = dataset == "events_express"
+    rows = connection.read_parquet(paths, hive_partitioning=False, union_by_name=is_express)
+    if is_express:
+        missing = set(EXPRESS_NEW_FIELDS) - set(rows.columns)
+        projection = [
+            f"CAST(NULL AS DOUBLE) AS {name}" if name in missing else name
+            for name in DATASETS[dataset].schema.names
+        ]
+        rows = rows.project(", ".join(projection))
+    return rows
+
+
 def _validate_snapshot_keys(root: Path, files: list[dict]) -> None:
     with duckdb.connect(":memory:") as query:
         for dataset, paths in _sources(root, files).items():
             fields = DATASETS[dataset].schema
             required = " OR ".join(f'"{field.name}" IS NULL' for field in fields if not field.nullable)
             keys = ", ".join(f'"{name}"' for name in DATASETS[dataset].primary_key)
-            query.read_parquet(paths, hive_partitioning=False).create_view("parts", replace=True)
+            _read_dataset(query, dataset, paths).create_view("parts", replace=True)
             if query.execute(f"SELECT 1 FROM parts WHERE {required} LIMIT 1").fetchone():
                 raise SnapshotError(f"Null in a required field in {dataset}")
             if query.execute(f"SELECT 1 FROM parts GROUP BY {keys} HAVING COUNT(*) > 1 LIMIT 1").fetchone():
@@ -296,7 +309,7 @@ def open_snapshot_views(
         connection.execute("BEGIN TRANSACTION")
         try:
             for dataset, paths in sources.items():
-                view = connection.read_parquet(paths, hive_partitioning=False)
+                view = _read_dataset(connection, dataset, paths)
                 if through is not None:
                     view = view.filter(f"{DATASETS[dataset].date_field} <= DATE '{through.isoformat()}'")
                 view.create_view(dataset, replace=False)
@@ -368,7 +381,7 @@ def combine_snapshots(destination: Path, roots: list[Path]) -> dict:
                     except OSError:
                         shutil.copyfile(paths[0], output)
                     continue
-                db.read_parquet([str(path) for path in paths], hive_partitioning=False).create_view("parts", replace=True)
+                _read_dataset(db, dataset, [str(path) for path in paths]).create_view("parts", replace=True)
                 sql = ("SELECT trade_date, bool_or(in_snapshot_window) AS in_snapshot_window FROM parts "
                        "GROUP BY trade_date ORDER BY trade_date" if dataset == "trading_sessions" else
                        "SELECT DISTINCT * FROM parts ORDER BY " + ", ".join(DATASETS[dataset].primary_key))

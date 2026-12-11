@@ -45,11 +45,13 @@ def _surprise(event, audit):
             if midpoint >= 50:
                 return midpoint
     if event["stage"] == "express":
-        yoy = event.get("yoy_net_profit")
-        if yoy is None or not isfinite(yoy):
+        yoy_pct = event.get("net_profit_yoy_pct")
+        if yoy_pct is None or not isfinite(yoy_pct):
             audit["express_without_yoy"] += 1
-        elif yoy >= 30:
-            return yoy
+        else:
+            audit["express_with_yoy"] += 1
+            if yoy_pct >= 30.0:
+                return yoy_pct
     return None
 
 

@@ -141,6 +141,9 @@ def _normalize_values(api: str, row: dict) -> dict:
             "revenue": number(row.get("revenue")),
             "net_profit": number(row.get("n_income")),
             "deducted_net_profit": None,
+            # Tushare names the prior-year restated amount yoy_net_profit.
+            "yoy_net_profit": number(row.get("yoy_net_profit")),
+            "net_profit_yoy_pct": number(row.get("yoy_dedu_np")),
             "eps": number(row.get("diluted_eps")),
             "summary": row.get("perf_summary"),
         }

@@ -34,9 +34,10 @@ class _ArchivedQuarterProjection(Archive):
             for api in DATASET:
                 part = (chunk(api, end_date=compact(period)) if api == "disclosure_date"
                         else chunk(f"{api}_vip", period=compact(period)))
-                fields = tuple(part.fields.split(","))
-                items = tuple(tuple(row.get(key) for key in fields)
-                              for row in grouped[api, period].values())
+                rows = grouped[api, period].values()
+                observed = {name for row in rows for name in row}
+                fields = tuple(name for name in part.fields.split(",") if name in observed)
+                items = tuple(tuple(row.get(key) for key in fields) for row in rows)
                 self.projected[part.key] = Receipt(
                     "ok" if items else "empty", "offline_projection", False, digest(items), fields, items,
                 )

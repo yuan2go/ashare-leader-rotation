@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -16,7 +17,8 @@ from alpha_lake.step1b_daily import (
 )
 from alpha_lake.step1b_events import _normalize_values, event_requests
 from alpha_lake.step1b_source import (
-    Archive, EvidenceError, audit_chunks, calendar_chunk, chunk, compact, daily_chunk, days, fetch_chunks,
+    LEGACY_EXPRESS_FIELDS, Archive, EvidenceError, audit_chunks, calendar_chunk, chunk, compact, daily_chunk, days,
+    fetch_chunks, paged_chunks,
 )
 
 A, B, C = ("000001.SZ", "000002.SZ", "600000.SH")
@@ -363,3 +365,26 @@ def test_express_date_chunks_replace_misfiltered_ranges_and_disclosure_uses_last
     }
     fields = _normalize_values("disclosure_date", {"modify_date": "20160623,20160620,20160715"})
     assert fields["disclosure_revision_date"] == date(2016, 7, 15)
+
+
+def test_express_keeps_legacy_archive_keys_and_paged_request_fields(tmp_path):
+    archive = Archive(tmp_path)
+    root = chunk("express_vip", period="20151231")
+    old_root = replace(root, fields_override=LEGACY_EXPRESS_FIELDS)
+    legacy = add(archive, old_root, [
+        {"ts_code": A, "end_date": "20151231", "ann_date": "20160615"},
+    ], more=True)
+    assert root.key != old_root.key
+    assert archive.get(root) == legacy
+    parts, replies = paged_chunks(archive, root)
+    old_page = parts[-1]
+    assert replies is None and old_page.fields == LEGACY_EXPRESS_FIELDS
+    add(archive, old_page, [{"ts_code": B, "end_date": "20151231", "ann_date": "20160615"}])
+    assert len(paged_chunks(archive, root)[1]) == 2
+
+    modern = add(archive, root, [
+        {"ts_code": A, "end_date": "20151231", "ann_date": "20160615",
+         "yoy_net_profit": 1_000_000.0, "yoy_dedu_np": 30.0},
+    ])
+    assert archive.get(root) == modern and archive.get(old_root) == legacy
+    assert next(iter(modern.rows()))["yoy_dedu_np"] == 30.0
