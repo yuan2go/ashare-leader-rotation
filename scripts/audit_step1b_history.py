@@ -265,8 +265,10 @@ def _markdown(summaries, catalogs, refresh=None, refresh_receipts=None):
                     lines.append(f"- {event['trade_date']} {event['ts_code']} 停复牌冲突已核验。 {detail} "
                                  f"[停复牌公告]({event['opening_notice']})")
                 for event in day.get("reviewed_full_day_halt_conflicts", []):
+                    followup = (f" [后续公告]({event['intraday_record']})"
+                                if event["intraday_record"] != event["opening_notice"] else "")
                     lines.append(f"- {event['trade_date']} {event['ts_code']} 核验为全日停牌。 {detail} "
-                                 f"[停牌公告]({event['opening_notice']}) [复牌公告]({event['intraday_record']})")
+                                 f"[停牌公告]({event['opening_notice']}){followup}")
             for board, count in sorted(ipo_sources.items()):
                 lines.append(f"- {label} 注册制 `{board}` 新股无板价 {count} 条。 "
                              f"{detail} [交易所规则]({IPO_NOTICE[board]})")
