@@ -663,6 +663,10 @@ def _name_history(archive: Archive, symbols: set[str], bulk: list[Chunk] | None 
             continue
         params = dict(part.args)
         for row in receipt.rows("ts_code", "name", "start_date", "end_date", "ann_date"):
+            if bulk is not None and (excluded := verified_non_equity_name(row, receipt.response_sha256)):
+                if reviewed_exclusions is not None:
+                    reviewed_exclusions.append(excluded)
+                continue
             source_code = code_of(row["ts_code"])
             if ("ts_code" in params and source_code != params["ts_code"]
                     or not isinstance(row["name"], str) or not row["name"].strip()):
