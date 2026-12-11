@@ -130,11 +130,14 @@ def split_ratio(numerator, denominator):
 def record_event(day, e):
     top, bottom = split_ratio(e.get("ratio_numerator", e.get("numerator")),
                               e.get("ratio_denominator", e.get("denominator")))
+    cash = next((float(e[key]) for key in ("holder_cash", "cash", "div_cash", "cash_per_share")
+                 if e.get(key) not in (None, "")), None)
+    bonus = e.get("bonus", e.get("bonus_per_share"))
     return dict(day=iso(day), kind=e.get("type", "ex"),
                 announced=iso(e.get("announced") or e.get("imp_ann_date") or e.get("ann_date")),
-                cash_per_share=next((float(e[k]) for k in ("holder_cash", "cash", "div_cash") if e.get(k) is not None), None),
-                shares_per_share=float(e["bonus"]) if "bonus" in e else None,
-                pay_date=iso(e.get("pay_date")), ratio_numerator=top, ratio_denominator=bottom)
+                cash_per_share=cash, shares_per_share=float(bonus) if bonus not in (None, "") else None,
+                pay_date=iso(e.get("pay_date")), div_listdate=iso(e.get("div_listdate") or e.get("share_date")),
+                ratio_numerator=top, ratio_denominator=bottom)
 
 
 class MarketView:
@@ -271,13 +274,14 @@ class MarketView:
 
     def price(self, code, i):
         data, opened, j = self.series(code)
-        if self.delisted.get(code, "9999") <= self.dates[i]:
+        dates = self.fund_dates if code in self.fund_cols else self.dates
+        if self.delisted.get(code, "9999") <= dates[i]:
             return None, None
         valid = np.flatnonzero(opened[:i + 1])
         if not len(valid):
             return None, None
         k = int(valid[-1])
-        return number(data["close"][k, j]), self.dates[k]
+        return number(data["close"][k, j]), dates[k]
 
 
 def market_view(settings):

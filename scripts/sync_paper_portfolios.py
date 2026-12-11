@@ -1,7 +1,7 @@
 """Hand off paper sync from DailyAll to an independent, offline worker."""
 
 import argparse
-from datetime import date
+from datetime import date, datetime, timezone
 import json
 import time
 from uuid import uuid4
@@ -10,6 +10,7 @@ from backend.app.config import Settings
 from backend.app.services.phase19_offline import forbid_http
 from core.integrity import IntegrityError, require_runtime_guard
 from research.v2.audit import now, write_json
+from scripts.phase26_storage import checked_path
 
 
 REQUEST = "sync_request.json"
@@ -18,15 +19,21 @@ LOCK = "sync_worker.lock"
 ENQUEUE_LOCK = "sync_enqueue.lock"
 POLL_SECONDS = 2
 RETRY_SECONDS = 30
+MAX_RETRY_SECONDS = 300
 
 
 def queue_dir(settings):
-    directory = settings.shadow_dir / "paper"
-    if directory.is_symlink() or directory.resolve() != directory.absolute():
+    base = settings.shadow_dir.resolve()
+    directory = base / "paper"
+    if directory.is_symlink() or not directory.resolve().is_relative_to(base):
         raise IntegrityError("Paper sync directory refuses linked paths")
+    protected = (settings.database, base / "shadow_v7a.sqlite3", base / "observer_v15/observer_v15.sqlite3",
+                 base / "wallet/wallet_user.sqlite3", directory / "paper_portfolios.sqlite3")
     for name in (REQUEST, STATUS, LOCK, ENQUEUE_LOCK):
         path = directory / name
-        if path.is_symlink() or (path.exists() and (not path.is_file() or path.stat().st_nlink != 1)):
+        if (path.is_symlink() or not path.resolve().is_relative_to(base)
+                or (path.exists() and (not path.is_file() or path.stat().st_nlink != 1
+                    or any(other.is_file() and path.samefile(other) for other in protected)))):
             raise IntegrityError("Paper sync queue refuses linked paths")
     return directory
 
@@ -66,19 +73,26 @@ def process_pending(settings):
 
     try:
         with lock(directory / LOCK):
-            row = json.loads(request.read_bytes())
-            previous = json.loads(status.read_bytes()) if status.is_file() else {}
-            if previous.get("request_id") == row["request_id"] and previous.get("state") == "succeeded":
-                return None
-            started = row | {"started_at": now()}
-            write_json(status, started | {"state": "running"})
+            started = {"started_at": now()}
             with forbid_http() as audit:
                 try:
+                    row = json.loads(request.read_bytes())
+                    if not isinstance(row, dict) or not isinstance(row.get("request_id"), str):
+                        raise ValueError("Missing queue request_id")
+                    started.update({key: row[key] for key in ("request_id", "day", "requested_at")})
+                    try:
+                        previous = json.loads(status.read_bytes()) if status.is_file() else {}
+                    except (ValueError, UnicodeError):
+                        previous = {}
+                    if (isinstance(previous, dict) and previous.get("request_id") == row["request_id"]
+                            and previous.get("state") == "succeeded"):
+                        return None
+                    write_json(status, started | {"state": "running"})
                     outcome = sync_once(settings)
                     if audit["market_http_requests"]:
                         raise RuntimeError("Paper sync attempted network access")
                 except Exception as exc:
-                    outcome = {"state": "failed", "error": type(exc).__name__}
+                    outcome = {"state": "failed", "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
                 else:
                     outcome = outcome | {"state": "succeeded"}
             result = started | outcome | audit | {"finished_at": now()}
@@ -90,11 +104,72 @@ def process_pending(settings):
 
 
 def serve(settings):
+    retry = RETRY_SECONDS
     while True:
-        result = process_pending(settings)
+        try:
+            result = process_pending(settings)
+        except (OSError, IntegrityError) as exc:
+            result = {"state": "failed", "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
         if result:
             print(json.dumps(result, ensure_ascii=False), flush=True)
-        time.sleep(RETRY_SECONDS if result and result["state"] == "failed" else POLL_SECONDS)
+        if result and result["state"] == "failed":
+            time.sleep(retry)
+            retry = min(retry * 2, MAX_RETRY_SECONDS)
+        else:
+            retry = RETRY_SECONDS
+            time.sleep(POLL_SECONDS)
+
+
+def bootstrap_with_receipt(settings, args, parser, audit):
+    from pydantic import ValidationError
+
+    from backend.app.phase26_schemas import Phase26BootstrapDefaultRequest
+    from backend.app.services import paper_portfolio_service as paper
+
+    run_id = uuid4().hex
+    started = datetime.now(timezone.utc)
+    base = settings.shadow_dir.resolve(strict=True)
+    directory = "paper/bootstrap_receipts"
+    checked_path(base, directory, directory=True).mkdir(parents=True, exist_ok=True)
+    relative = f"{directory}/{started:%Y%m%dT%H%M%S%fZ}-{run_id}.json"
+    receipt = dict(run_id=run_id, started_at=started.isoformat(), finished_at=None, exit_code=None,
+                   parameters={"capital": args.capital, "start_mode": args.start_mode},
+                   bootstrap={"state": "running"}, sync={"state": "not_started"})
+
+    def record():
+        write_json(checked_path(base, relative), receipt | audit)
+
+    record()
+    stage = "bootstrap"
+    try:
+        options = {key: value for key, value in {"initial_cash_rmb": args.capital,
+                                                "start_mode": args.start_mode}.items() if value is not None}
+        try:
+            request = Phase26BootstrapDefaultRequest(**options)
+        except ValidationError as exc:
+            parser.error(str(exc))
+        receipt["effective_parameters"] = request.model_dump(mode="json")
+        bootstrap = paper.bootstrap_default(settings, request)
+        receipt["bootstrap"] = {"state": "succeeded", "result": bootstrap}
+        stage = "sync"
+        receipt[stage] = {"state": "running"}
+        record()
+        synced = paper.sync(settings, default_suite_only=True)
+        if audit["market_http_requests"]:
+            raise RuntimeError("Paper sync attempted network access")
+    except BaseException as exc:
+        receipt[stage] = {"state": "failed", "error": f"{type(exc).__name__}: {str(exc)[:300]}"}
+        code = exc.code if isinstance(exc, SystemExit) else 130 if isinstance(exc, KeyboardInterrupt) else 1
+        receipt.update(exit_code=code, finished_at=now())
+        try:
+            record()
+        except (OSError, ValueError, RuntimeError) as receipt_error:
+            exc.add_note(f"Could not finalize bootstrap receipt: {receipt_error}")
+        raise
+    receipt[stage] = {"state": "succeeded", "result": synced}
+    receipt.update(exit_code=0, finished_at=now())
+    record()
+    return bootstrap | {"sync": synced}
 
 
 def main():
@@ -120,19 +195,7 @@ def main():
     else:
         with forbid_http() as audit:
             if args.bootstrap_default:
-                from pydantic import ValidationError
-
-                from backend.app.phase26_schemas import Phase26BootstrapDefaultRequest
-                from backend.app.services import paper_portfolio_service as paper
-
-                options = {key: value for key, value in {"initial_cash_rmb": args.capital,
-                                                         "start_mode": args.start_mode}.items() if value is not None}
-                try:
-                    request = Phase26BootstrapDefaultRequest(**options)
-                except ValidationError as exc:
-                    parser.error(str(exc))
-                result = paper.bootstrap_default(settings, request)
-                result["sync"] = paper.sync(settings, default_suite_only=True)
+                result = bootstrap_with_receipt(settings, args, parser, audit)
             else:
                 result = sync_once(settings)
             result.update(audit)

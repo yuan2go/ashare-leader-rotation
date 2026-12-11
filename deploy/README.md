@@ -76,6 +76,14 @@ docker compose logs --tail 100 shadow-scheduler
 
 日更打印的 `queued` 表示共享运行目录已收到请求。一批连续请求可以合并，消费进程会补齐缺失交易日；重新启动后会续跑尚未确认完成的请求。通过 `docker compose logs paper-sync` 或运行目录的 `paper/sync_status.json` 查看对应 `request_id` 的完成状态，成功回执包含 `market_http_requests=0` 和写入笔数。
 
+模拟仓微调死区默认关闭。45 万元模拟仓可先用 `ASHARE_PAPER_MIN_REBALANCE_TRADE_RMB=5000` 或 `ASHARE_PAPER_MIN_REBALANCE_DRIFT_PCT=1.5` 做离线对照。两项同时启用时，已有标的仍在目标中，且预估差额金额或开盘前权重偏离低于任一启用阈值，即跳过该笔微调。等于阈值可成交。建仓、清仓、切债信号切换及手动覆写价保留原撮合规则。若跳过卖单会减少原本可成交的建仓数量，该次调仓按原计划执行。跳过明细记录为 `paper_rebalance_deadband_skip` 的 INFO 日志。Compose 的 cockpit 和 paper-sync 使用同一组环境变量。
+
+可运行 `python scripts/compare_paper_rebalance_deadband.py --shadow-dir <本地运行目录> --start 2026-12-01 --end 2026-12-08` 输出六模型对照 JSON。若侧车缺少 V3 且本地已保存完整签发行情，加 `--refresh-observer` 在临时副本中重建。
+
+升级已有模拟仓时，先使用下方命令热备，再让 cockpit 和 paper-sync 使用同一版本镜像与运行目录。旧库首次写入会在单个 SQLite 事务内建公司行为表、补调仓状态、自动调仓生效日和暂估标记，并重建成交原因约束以接收退市清算。旧调仓记录按已完成迁移，旧净值保留，暂估修复从新记账的暂估标记起生效。写入等待时间由 `PHASE7A_SQLITE_TIMEOUT_MS` 配置，默认 30,000 毫秒。
+
+损坏的同步请求会记录失败状态和错误摘要。连续失败使用 30 秒起、最高 300 秒的指数退避。修复请求后可由日更重新入队。带 `--include-runtime` 的部署包会对已有模拟库生成独立的 SQLite 一致性快照，部署包与热备应使用受限目录及传输渠道。
+
 Phase 19 在主任务成功后依次运行 `SyncHardData` 与 `SyncCsi800Observer`，同步失败会留下告警并保留主任务的退出码。两步也可单独执行。
 
 ```bash
@@ -150,32 +158,29 @@ docker compose run --rm --no-deps --entrypoint python worker -B -X utf8 \
 
 ### 每日 SQLite 热备
 
-启用 `PHASE7A_SQLITE_WAL=1`。在阿里云宿主机安装 `sqlite3`，以有权读取运行库及 WAL 的用户执行下列脚本。将它保存为 `/opt/ashare/backup-sqlite.sh`，按实际位置替换运行和备份目录。每次生成一个目录，里含同一批次的影子库及已初始化的钱包库、三柱观察库。各库通过 SQLite 在线备份生成一致性快照。 [SQLite CLI](https://www.sqlite.org/cli.html)
+在宿主机使用项目的 Python 3.11 虚拟环境，以有权读取运行库和 SQLite WAL 的用户执行。下面的定时脚本可保存为 `/opt/ashare/backup-phase26.sh`。按实际位置修改路径，并由发布流程提供 `ASHARE_RELEASE` 标签。影子库和模拟仓库必需，已启用钱包或三柱观察器的部署分别加 `--require-wallet`、`--require-observer`。
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-runtime=/opt/ashare/deploy-runtime/shadow
-backups=/var/backups/ashare
-stamp=$(TZ=Asia/Shanghai date +%Y%m%d-%H%M%S)
-mkdir -p "$backups"
-stage=$(mktemp -d "$backups/.sqlite-$stamp.XXXXXX")
-sqlite3 -readonly -cmd '.timeout 30000' "$runtime/shadow_v7a.sqlite3" \
-  ".backup \"$stage/shadow_v7a.sqlite3\""
-if [[ -f "$runtime/wallet/wallet_user.sqlite3" ]]; then
-  sqlite3 -readonly -cmd '.timeout 30000' "$runtime/wallet/wallet_user.sqlite3" \
-    ".backup \"$stage/wallet_user.sqlite3\""
-fi
-if [[ -f "$runtime/observer_v15/observer_v15.sqlite3" ]]; then
-  sqlite3 -readonly -cmd '.timeout 30000' "$runtime/observer_v15/observer_v15.sqlite3" \
-    ".backup \"$stage/observer_v15.sqlite3\""
-fi
-mv -T "$stage" "$backups/$stamp"
+cd /opt/ashare
+./.venv/bin/python -B -X utf8 scripts/backup_phase26.py create \
+  --root /opt/ashare/deploy-runtime/shadow --dest /var/backups/ashare \
+  --release "${ASHARE_RELEASE:-$(git rev-parse HEAD)}" --timeout 30
 ```
 
-在使用 UTC 的主机 crontab 中加入以下命令，每天北京时间 01:20 执行。将失败批次保留在临时目录中以便排查，定期验证可从备份恢复。
+在使用 UTC 的主机 crontab 中加入以下命令，每天北京时间 01:20 执行。确认此时日更和模拟仓队列已完成，并避开手工写入窗口。各库独立取得 SQLite 一致性快照。需要同一业务时点的演练或迁移时，先暂停并确认所有写入者已退出。
 
 ```cron
-20 17 * * * /bin/bash /opt/ashare/backup-sqlite.sh
+20 17 * * * /bin/bash /opt/ashare/backup-phase26.sh
 ```
+
+通过独立可信渠道异机保存 `create` 输出的 `manifest_sha256` 和批次 ID。将批次复制到备份机后，可在没有源运行目录的情况下验包。
+
+```bash
+./.venv/bin/python -B -X utf8 scripts/backup_phase26.py verify /path/to/batch \
+  --manifest-sha256 "$TRUSTED_MANIFEST_SHA256"
+```
+
+队列损坏或采样期间发生代次切换时，常规备份退出 `1`，未发布批次。先检查队列状态并在写入平稳后重试。必须立即抢救数据库时，显式追加 `--db-only`，批次清单会标明两份队列文件未观察。恢复时只复制批次内 `data/` 的数据库，并按手册重新入队。 [Phase 26 恢复手册](../docs/phase26_recovery_runbook.md)
