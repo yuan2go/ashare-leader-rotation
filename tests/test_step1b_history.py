@@ -61,6 +61,57 @@ def test_early_refresh_keeps_keys_and_already_observed_fields(monkeypatch):
         _updated_rows([previous], [{**new, "revision_seq": 2}], session)
 
 
+def test_early_refresh_preserves_prior_month_announcement_partition(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from alpha_lake.catalog import verify_snapshot_manifest
+    from alpha_lake.step1b_events import QuarterEvent, build_event_rows
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    from audit_step1b_history import _verify_catalog_window
+    from reproject_step1b_early_express import _reproject_month
+
+    settings = Settings(tmp_path)
+    archive = Archive(settings.raw_root / "step1b" / "v1")
+    period, announced, session = date(2015, 12, 31), date(2016, 2, 29), date(2016, 3, 1)
+    request = chunk("express_vip", period=compact(period))
+    fields = request.fields.split(",")
+    row = dict.fromkeys(fields)
+    row.update(ts_code="600001.SH", ann_date=compact(announced), end_date=compact(period),
+               n_income=200, yoy_net_profit=100)
+    archive.save(request, status="ok", fields=fields, items=[list(row.values())])
+    leaves = [QuarterEvent("express", period, request, verified_page=True)]
+    universe = {session: {"000905.SH": (None, {"600001.SH": 1.0})}}
+    calendar = (announced, session)
+    projected, issues, _ = build_event_rows(archive, leaves, universe, calendar)
+    assert not issues
+    event, = projected["events_express"]
+    rows = {
+        "events_express": [{**event, "yoy_net_profit": None}],
+        "instruments_all": [{"ts_code": "600001.SH", "symbol": "600001", "name": "Sample",
+                             "exchange": "SSE", "list_status": "L", "list_date": date(2010, 1, 4)}],
+        "trading_sessions": [{"trade_date": announced, "in_snapshot_window": False},
+                             {"trade_date": session, "in_snapshot_window": True}],
+        "pit_index_members": [{"index_code": "000905.SH", "trade_date": session, "con_code": "600001.SH",
+                               "weight": 1.0, "source_asof": None, "source_snapshot_date": announced,
+                               "membership_tier": "monthly_lagged_proxy", "snapshot_sha256": "a" * 64,
+                               "provenance_mode": "historical_reconstruction"}],
+    }
+    before, snapshot_id = _publish_lake(settings, session, session, rows, ())
+    result = _reproject_month(settings, archive, leaves, {"early": "a" * 64}, calendar,
+                              {"snapshot": before, "snapshot_id": snapshot_id}, session, session)
+    manifest = verify_snapshot_manifest(settings.root / result["snapshot"])
+    refreshed, = (part for part in manifest["files"] if part["dataset"] == "events_express")
+    assert refreshed["path"] == "events_express/year=2016/month=02/part-000.parquet"
+    assert result["before"]["derived"] == 0 and result["after"]["derived"] == 1
+    with register_parquet_views(settings.root / result["snapshot"]) as db:
+        _verify_catalog_window(db, manifest, session, session)
+        db.execute("CREATE OR REPLACE VIEW trading_sessions AS "
+                   "SELECT DATE '2016-03-01' AS trade_date, FALSE AS in_snapshot_window")
+        with pytest.raises(EvidenceError, match="events admitted outside"):
+            _verify_catalog_window(db, manifest, session, session)
+
+
 def test_bulk_names_quarantine_only_the_verified_non_equity_row(tmp_path, monkeypatch):
     request = chunk("namechange", start_date="20190101", end_date="20191231")
     fields = request.fields.split(",")

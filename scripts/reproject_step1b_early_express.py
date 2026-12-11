@@ -97,9 +97,14 @@ def _reproject_month(settings, archive, leaves, sources, calendar, reference, lo
                     os.link(original / entry["path"], dest)
                 except OSError:
                     shutil.copyfile(original / entry["path"], dest)
-            schema = DATASETS[TABLE].schema
-            table = pa.Table.from_pylist(rows, schema=schema)
-            write_partition(candidate, TABLE, {"year": str(lower.year), "month": f"{lower.month:02d}"}, table)
+            contract = DATASETS[TABLE]
+            partitions = defaultdict(list)
+            for row in rows:
+                announced = row[contract.date_field]
+                partitions[(announced.year, announced.month)].append(row)
+            for (year, month), partition_rows in sorted(partitions.items()):
+                table = pa.Table.from_pylist(partition_rows, schema=contract.schema)
+                write_partition(candidate, TABLE, {"year": f"{year:04d}", "month": f"{month:02d}"}, table)
             create_snapshot_manifest(candidate)
             candidate.rename(root)
     updated = verify_snapshot_manifest(root)

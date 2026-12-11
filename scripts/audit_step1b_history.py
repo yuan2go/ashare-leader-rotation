@@ -46,6 +46,28 @@ def _read(settings, path):
     return json.loads(_local_path(settings, path).read_bytes())
 
 
+def _verify_catalog_window(db, manifest, first, through):
+    invalid, = db.execute("""
+        SELECT count(*) FROM instruments_all
+        WHERE greatest(list_date, delist_date, code_valid_from, code_valid_through) > ?
+    """, (through,)).fetchone()
+    scope = [entry for entry in manifest["files"] if entry["dataset"] != "instruments_all"]
+    events = {"events_forecast", "events_express", "events_disclosure"}
+    earlier_allowed = {"trading_sessions", "daily_basic"} | events
+    if invalid or any(row["last_date"] > through.isoformat() or
+                      (row["dataset"] not in earlier_allowed and row["first_date"] < first.isoformat())
+                      for row in scope):
+        raise EvidenceError("An isolated catalog contains dated data outside its boundary")
+    for dataset in sorted(events & {row["dataset"] for row in scope}):
+        outside, = db.execute(f"""
+            SELECT count(*) FROM {dataset} e
+            LEFT JOIN trading_sessions t ON e.first_tradable_session = t.trade_date
+            WHERE NOT coalesce(t.in_snapshot_window, false)
+        """).fetchone()
+        if outside:
+            raise EvidenceError("An isolated catalog contains events admitted outside its trading window")
+
+
 def _catalog_stats(settings, reference, expected, *, verify_express=False, through=None):
     root = _local_path(settings, settings.root / reference["snapshot"])
     with duckdb.connect(":memory:", config=DUCKDB_CONFIG) as db:
@@ -58,16 +80,7 @@ def _catalog_stats(settings, reference, expected, *, verify_express=False, throu
         if not admitted or admitted != expected:
             raise EvidenceError("Catalog sessions differ from the archived exchange calendar")
         if through is not None:
-            invalid, = db.execute("""
-                SELECT count(*) FROM instruments_all
-                WHERE greatest(list_date, delist_date, code_valid_from, code_valid_through) > ?
-            """, (through,)).fetchone()
-            scope = [entry for entry in manifest["files"] if entry["dataset"] != "instruments_all"]
-            reference_tables = {"trading_sessions", "daily_basic"}
-            if invalid or any(row["last_date"] > through.isoformat() or
-                              (row["dataset"] not in reference_tables and row["first_date"] < expected[0].isoformat())
-                              for row in scope):
-                raise EvidenceError("An isolated catalog contains data dated after its closing boundary")
+            _verify_catalog_window(db, manifest, expected[0], through)
         rules, rule_sessions = db.execute("SELECT count(*), count(DISTINCT trade_date) FROM v_rule_mid_small_universe").fetchone()
         if rule_sessions != len(expected):
             raise EvidenceError("Rule universe does not cover each admitted session")
@@ -288,11 +301,12 @@ def _markdown(summaries, catalogs, refresh=None, refresh_receipts=None):
                              "[深交所停牌制度](https://docs.static.szse.cn/www/disclosure/notice/general/W020180328432865528017.pdf#page=17)")
     if refresh:
         lines.extend(["", "## 早期快报重投影", "", "五个早期报告期均有单独的新版原始回执。"
-                      "月度重投影对快报准入主键、可见性时钟和其余数据集做原样对账。",
+                      "月度重投影对快报准入主键、可见性时钟和其余数据集做原样对账。"
                       " [重投影明细](step1b_early_express_reprojection.json)"])
         if refresh_receipts:
             lines.append(f"刷新使用 {refresh_receipts['market_http_requests']} 次市场请求，重投影新增请求为 0。 "
                          "[请求与回执](step1b_early_express_refresh.json)")
+        lines.append("")
         for year, evidence in sorted(refresh["years"].items()):
             lines.append(f"- {year} 年可用衍生同比由 {evidence['before_derived_rows']:,} 条增至 "
                          f"{evidence['after_derived_rows']:,} 条。")
@@ -300,7 +314,9 @@ def _markdown(summaries, catalogs, refresh=None, refresh_receipts=None):
     if not catalogs:
         lines.append("待全时段验收通过后封存。")
     else:
-        lines.append("两目录各自持有只读 Parquet 文件和主清单。窗口起始前的日历和月末市值仅作规则池预热。OOS 核验限于入库质量。")
+        lines.append("两目录各自持有只读 Parquet 文件和主清单。窗口起始前的日历和月末市值用于规则池预热。"
+                     "公告按首次可交易日核验归属，首个交易日保留此前已披露的公告。OOS 核验限于入库质量。")
+        lines.append("")
     for name, catalog in catalogs.items():
         lines.append(f"- {name} `{catalog['snapshot']}`，主清单 ID `{catalog['snapshot_id']}`，"
                      f"{catalog['sessions']:,} 个交易日，重复主键 {catalog['duplicate_primary_keys']} 组，"
