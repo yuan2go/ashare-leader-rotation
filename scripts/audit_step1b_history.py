@@ -295,7 +295,8 @@ def main(argv=None):
             catalog_pairs[label] = _catalog_stats(settings, reference, dates, through=last)
     master = (args.start_year, args.end_year) == (2016, 2026)
     suffix = "2026_11" if args.end_year == 2026 else str(args.end_year)
-    name = "step1b_2016_2026_master_acceptance" if master else f"step1b_{args.start_year}_{suffix}_acceptance"
+    span = suffix if args.start_year == args.end_year else f"{args.start_year}_{suffix}"
+    name = "step1b_2016_2026_master_acceptance" if master else f"step1b_{span}_acceptance"
     result = {"years": [{k: v for k, v in s.items() if k != "month_reports"} for s in summaries],
               "catalogs": catalog_pairs, "offline_market_http_requests": 0}
     _write_report(settings, name, result, _markdown(summaries, catalog_pairs, refresh))
