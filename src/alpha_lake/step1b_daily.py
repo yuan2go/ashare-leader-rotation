@@ -31,6 +31,7 @@ REGISTRATION_IPO = (
 HALT_INTERVAL = re.compile(r"([01]?[0-9]|2[0-3]):([0-5][0-9])\s*[-–—至]\s*([01]?[0-9]|2[0-3]):([0-5][0-9])")
 FULL_HALT_MARKS = {"全天", "全天停牌", "全日", "全日停牌"}
 HALF_HALT_MARKS = {"上午", "下午", "半日", "半天"}
+VERIFIED_FULL_DAY_HALT = "retain_verified_full_day_halt"
 
 
 def load_code_changes(path: Path) -> tuple:
@@ -54,7 +55,8 @@ VENUE_SUFFIXES = {"SSE": ".SH", "SZSE": ".SZ"}
 
 def suspension_conflict(day: date, symbol: str, daily: dict, suspension: dict) -> dict | None:
     reviewed = SUSPENSION_CONFLICTS.get((day.isoformat(), symbol))
-    if (reviewed and reviewed["daily_sha256"] == digest(daily)
+    if (reviewed and reviewed.get("resolution") != VERIFIED_FULL_DAY_HALT
+            and reviewed["daily_sha256"] == digest(daily)
             and reviewed["suspension_sha256"] == digest(suspension)):
         return reviewed
     return None
@@ -67,10 +69,17 @@ def _load_suspension_conflicts() -> dict:
         key = (date.fromisoformat(item["trade_date"]).isoformat(), code_of(item["ts_code"]))
         if (key in entries or item["resolution"] not in {
                 "retain_observed_daily_bar_block_opening_eligibility", "retain_observed_daily_bar_verified_intraday_halt",
+                VERIFIED_FULL_DAY_HALT,
         } or not all(re.fullmatch(r"[a-f0-9]{64}", item[field]) for field in ("daily_sha256", "suspension_sha256"))
                 or ("resumption_sha256" in item and not re.fullmatch(r"[a-f0-9]{64}", item["resumption_sha256"]))
                 or not all(item[field].startswith("https://") for field in ("opening_notice", "intraday_record"))):
             raise EvidenceError("Invalid reviewed suspension conflict")
+        if item["resolution"] == VERIFIED_FULL_DAY_HALT and (
+            item["daily_sha256"] != digest({}) or not item.get("resumption_sha256")
+            or not item.get("daily_receipt_sha256")
+            or not all(re.fullmatch(r"[a-f0-9]{64}", value) for value in item["daily_receipt_sha256"])
+        ):
+            raise EvidenceError("Incomplete evidence for reviewed full-day suspension")
         entries[key] = item
     return entries
 
@@ -352,7 +361,8 @@ def _by_symbol(archive: Archive, part: Chunk, day: date, symbols: set[str] | Non
 
 def _market_symbols(
     receipts: list[Receipt], day: date, symbols: set[str] | None, api: str,
-    *, daily_rows: dict[str, dict] | None = None,
+    *, daily_rows: dict[str, dict] | None = None, daily_receipts: tuple[str, ...] = (),
+    resolved: list[dict] | None = None,
 ) -> dict[str, dict]:
     result = {}
     for row in (row for receipt in receipts for row in receipt.rows("ts_code", "trade_date", allow_truncated=True)):
@@ -376,11 +386,20 @@ def _market_symbols(
                 if {previous.get("suspend_type"), row.get("suspend_type")} == {"R", "S"}:
                     halt, resumption = (row, previous) if row["suspend_type"] == "S" else (previous, row)
                     daily = (daily_rows or {}).get(symbol, {})
-                    reviewed = suspension_conflict(day, symbol, daily, halt)
-                    if (reviewed and _traded_daily(daily)
-                            and reviewed.get("resumption_sha256") == digest(resumption)):
-                        result[symbol] = halt
-                        continue
+                    reviewed = SUSPENSION_CONFLICTS.get((day.isoformat(), symbol))
+                    if (reviewed and reviewed["suspension_sha256"] == digest(halt)
+                            and reviewed.get("resumption_sha256") == digest(resumption)
+                            and reviewed["daily_sha256"] == digest(daily)):
+                        if reviewed["resolution"] == VERIFIED_FULL_DAY_HALT:
+                            if (daily_rows is not None and not daily and _full_suspension(halt)
+                                    and tuple(reviewed["daily_receipt_sha256"]) == daily_receipts):
+                                result[symbol] = halt
+                                if resolved is not None:
+                                    resolved.append(reviewed)
+                                continue
+                        elif _traded_daily(daily):
+                            result[symbol] = halt
+                            continue
                     if _intraday_halt(halt) is not None:
                         result[symbol] = halt
                         continue
@@ -472,12 +491,19 @@ def _market_day(
         feeds[api] = receipts
     records = {api: _market_symbols(receipts, day, requested, api) if receipts else {}
                for api, receipts in feeds.items() if api != "suspend_d"}
-    records["suspend_d"] = (_market_symbols(feeds["suspend_d"], day, requested, "suspend_d",
-                                            daily_rows=records["daily"]) if feeds["suspend_d"] else {})
+    verified_halts = []
+    records["suspend_d"] = (_market_symbols(
+        feeds["suspend_d"], day, requested, "suspend_d",
+        daily_rows=records["daily"] if feeds["daily"] else None,
+        daily_receipts=tuple(receipt.response_sha256 for receipt in feeds["daily"] or ()),
+        resolved=verified_halts,
+    ) if feeds["suspend_d"] else {})
     duplicates = _deduplicate_codes(day, records)
     suspension_aliases = _canonicalize_suspension_codes(day, records["suspend_d"])
     if audit is not None:
         audit["code_changes"] = duplicates
+        if verified_halts:
+            audit["reviewed_full_day_halt_conflicts"] = verified_halts
         if suspension_aliases:
             audit["relabelled_suspension_notices"] = suspension_aliases
         audit["unverified_code_changes"] = code_change_candidates(day, records) if full_market else []

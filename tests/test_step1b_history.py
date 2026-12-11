@@ -235,6 +235,7 @@ def test_untimed_halt_and_resumption_require_both_reviewed_rows_and_traded_bar(m
         "daily_sha256": digest(daily),
         "suspension_sha256": digest(halt),
         "resumption_sha256": digest(resumption),
+        "resolution": "retain_observed_daily_bar_block_opening_eligibility",
     }
     monkeypatch.setitem(SUSPENSION_CONFLICTS, (day.isoformat(), symbol), reviewed)
     notices = [resumption, halt] if resumption_first else [halt, resumption]
@@ -246,3 +247,39 @@ def test_untimed_halt_and_resumption_require_both_reviewed_rows_and_traded_bar(m
     notices[0] = {**notices[0], "suspend_timing": ""}
     with pytest.raises(EvidenceError, match="Conflicting suspend_d rows"):
         _market_symbols([SuspensionReceipt()], day, None, "suspend_d", daily_rows={symbol: daily})
+
+
+def test_reviewed_full_day_halt_needs_the_complete_matching_daily_receipt(monkeypatch):
+    from alpha_lake.step1b_daily import SUSPENSION_CONFLICTS, VERIFIED_FULL_DAY_HALT, _market_symbols
+
+    day = date(2025, 11, 4)
+    symbol = "603897.SH"
+    halt = {"ts_code": symbol, "trade_date": "20251104", "suspend_type": "S", "suspend_timing": None}
+    resumption = {**halt, "suspend_type": "R"}
+
+    class SuspensionReceipt:
+        def rows(self, *keys, allow_truncated):
+            return [halt, resumption]
+
+    reply_sha = "a" * 64
+    reviewed = {
+        "daily_sha256": digest({}),
+        "daily_receipt_sha256": [reply_sha],
+        "suspension_sha256": digest(halt),
+        "resumption_sha256": digest(resumption),
+        "resolution": VERIFIED_FULL_DAY_HALT,
+    }
+    monkeypatch.setitem(SUSPENSION_CONFLICTS, (day.isoformat(), symbol), reviewed)
+    audited = []
+    assert _market_symbols(
+        [SuspensionReceipt()], day, None, "suspend_d", daily_rows={}, daily_receipts=(reply_sha,), resolved=audited,
+    ) == {symbol: halt}
+    assert audited == [reviewed]
+    for daily_rows, receipts in (
+        (None, (reply_sha,)),
+        ({}, ("b" * 64,)),
+        ({symbol: {"vol": 10}}, (reply_sha,)),
+    ):
+        with pytest.raises(EvidenceError, match="Conflicting suspend_d rows"):
+            _market_symbols([SuspensionReceipt()], day, None, "suspend_d",
+                            daily_rows=daily_rows, daily_receipts=receipts)

@@ -190,7 +190,7 @@ def _year_summary(settings, year, scopes, stored_calendar, refreshed):
     return summary
 
 
-def _markdown(summaries, catalogs, refresh=None):
+def _markdown(summaries, catalogs, refresh=None, refresh_receipts=None):
     lines = ["# Step 1B 历史回填验收", ""]
     unfinished = [s for s in summaries if "catalog" not in s]
     if unfinished:
@@ -270,6 +270,9 @@ def _markdown(summaries, catalogs, refresh=None):
                 for event in day.get("reviewed_suspension_conflicts", []):
                     lines.append(f"- {event['trade_date']} {event['ts_code']} 停复牌冲突已核验。 {detail} "
                                  f"[停复牌公告]({event['opening_notice']})")
+                for event in day.get("reviewed_full_day_halt_conflicts", []):
+                    lines.append(f"- {event['trade_date']} {event['ts_code']} 核验为全日停牌。 {detail} "
+                                 f"[停牌公告]({event['opening_notice']}) [复牌公告]({event['intraday_record']})")
             for board, count in sorted(ipo_sources.items()):
                 lines.append(f"- {label} 注册制 `{board}` 新股无板价 {count} 条。 "
                              f"{detail} [交易所规则]({IPO_NOTICE[board]})")
@@ -285,6 +288,9 @@ def _markdown(summaries, catalogs, refresh=None):
         lines.extend(["", "## 早期快报重投影", "", "五个早期报告期均有单独的新版原始回执。"
                       "月度重投影对快报准入主键、可见性时钟和其余数据集做原样对账。",
                       " [重投影明细](step1b_early_express_reprojection.json)"])
+        if refresh_receipts:
+            lines.append(f"刷新使用 {refresh_receipts['market_http_requests']} 次市场请求，重投影新增请求为 0。 "
+                         "[请求与回执](step1b_early_express_refresh.json)")
         for year, evidence in sorted(refresh["years"].items()):
             lines.append(f"- {year} 年可用衍生同比由 {evidence['before_derived_rows']:,} 条增至 "
                          f"{evidence['after_derived_rows']:,} 条。")
@@ -296,6 +302,7 @@ def _markdown(summaries, catalogs, refresh=None):
     for name, catalog in catalogs.items():
         lines.append(f"- {name} `{catalog['snapshot']}`，主清单 ID `{catalog['snapshot_id']}`，"
                      f"{catalog['sessions']:,} 个交易日，重复主键 {catalog['duplicate_primary_keys']} 组，"
+                     f"适用双边板价 {catalog['bounded']:,}/{catalog['bounded']:,}，"
                      f"规则池覆盖 {catalog['rule_universe_sessions']:,} 个交易日。")
     return "\n".join(lines) + "\n"
 
@@ -319,6 +326,12 @@ def main(argv=None):
     blocked = _read(settings, blocked)["months"] if blocked.exists() else {}
     refresh = reports / "step1b_early_express_reprojection.json"
     refresh = _read(settings, refresh) if refresh.exists() else {}
+    refresh_report = reports / "step1b_early_express_refresh.json"
+    refresh_receipts = _read(settings, refresh_report) if refresh and refresh_report.exists() else {}
+    if refresh_receipts:
+        verified = {period: entry["response_sha256"] for period, entry in refresh_receipts["periods"].items()}
+        if verified != refresh["source_sha256"]:
+            raise EvidenceError("Early express refresh and reprojection cite different receipts")
     summaries = [_year_summary(settings, year, blocked, calendar, refresh.get("years", {}))
                  for year in range(args.start_year, args.end_year + 1)]
     complete = all("catalog" in s for s in summaries)
@@ -335,7 +348,9 @@ def main(argv=None):
     name = "step1b_2016_2026_master_acceptance" if master else f"step1b_{span}_acceptance"
     result = {"years": [{k: v for k, v in s.items() if k != "month_reports"} for s in summaries],
               "catalogs": catalog_pairs, "offline_market_http_requests": 0}
-    _write_report(settings, name, result, _markdown(summaries, catalog_pairs, refresh))
+    if refresh_receipts:
+        result["early_express_refresh"] = refresh_receipts
+    _write_report(settings, name, result, _markdown(summaries, catalog_pairs, refresh, refresh_receipts))
     print(f"Independent audit {name}: {sum('catalog' in s for s in summaries)}/{len(summaries)} annual catalogs, "
           f"{len(catalog_pairs)} isolated catalogs, 0 market HTTP requests", flush=True)
     return 0 if complete and (not args.build_is_oos or catalog_pairs) else 2
