@@ -1,0 +1,36 @@
+{
+  "start": "2016-01-01",
+  "end": "2016-12-31",
+  "sessions": 244,
+  "calendar_verified": true,
+  "estimated_base_requests": 1362,
+  "remaining_by_api": {
+    "adj_factor": 224,
+    "daily": 213,
+    "daily_basic": 224,
+    "disclosure_date": 5,
+    "express_vip": 5,
+    "forecast_vip": 5,
+    "index_weight": 22,
+    "namechange": 1,
+    "stk_limit": 213,
+    "stock_st": 224,
+    "suspend_d": 224,
+    "trade_cal": 2
+  },
+  "conditional_requests": "Market depth pages, new quarter pages and unresolved daily gaps",
+  "legacy_event_and_namechange_monthly_root_comparison": {
+    "assumes": "Legacy requests counted before express exact-date fallback or extra split windows; namechange counts distinct 2016 monthly tails. Verified local prior-years namechange and stock_basic cache reused.",
+    "legacy_roots": {
+      "disclosure_date": 766,
+      "express": 60,
+      "forecast": 60,
+      "namechange": 12
+    },
+    "legacy_root_count": 898,
+    "quarterly_event_and_shared_namechange_count": 16,
+    "root_reduction_fraction": 0.9821826280623608
+  },
+  "minimum_500_request_invocations": 3,
+  "market_http_requests": 0
+}

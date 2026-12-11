@@ -19,6 +19,8 @@ uv run python -B -X utf8 scripts/probe_tushare_lake.py --fetch
 
 ## Step 1B 分块采集和验收
 
+新的历史采集使用下文的分年回填入口。以下单月命令保留给既有回执复核与官方权重层。
+
 每次规划指定一个自然月内的日期窗口。默认从本地回执生成计划，`--build` 从本地回执按所选成分层级验收。显式 `--fetch` 每次最多尝试 35 次，跳过已有回执的块。每个请求及其字段、参数、采集时钟、供应商原始行和 SHA-256 一起写入 Git 忽略的 `data/raw/step1b/<archive>/`。重复采集原始版本需要另设 `--archive` 保存。
 
 ```sh
@@ -33,6 +35,30 @@ uv run python -B -X utf8 scripts/run_step1b.py --start 2016-01-01 --end 2016-01-
 - 历史重建同时采集沪深日频、成分更名公告和全市场 `stock_st`。DuckDB 自动注册 `v_rule_mid_small_universe`，按上月末全市场总市值降序取第 301–1800 名，再按当日风险警示、全日停牌和开盘前已满 120 个交易日的上市资格筛选。市值并列时按证券代码稳定排序。
 - 预告和快报先按公告日窗口采集。若快报区间回执混入窗外公告，改用单日 `ann_date` 请求。财报披露按实际披露日和公告日双路径收录。日期级事件归到下一交易日开盘，财报披露有多个修订日期时按最晚已知日期准入。同事件同日的内容冲突会阻断验收。
 - 通过验收后发布到 `data/lake/step1b/` 的独立不可变快照目录。离线验收不调用网关。2016 年 1 月的覆盖、请求限额和快照校验见 [正式验收摘要](reports/step1b_jan2016_acceptance.md)。
+
+### 2016–2026 历史回填
+
+回填默认离线。`--estimate` 根据已归档回执计算基础请求量。`--compare-legacy` 把已有的 2016 年 1 月逐日事件回执投影为报告期切片，独立运行新入库规则。该对账不向供应商验证报告期接口。
+
+```sh
+uv run python -B -X utf8 scripts/backfill_step1b.py --start-year 2016 --end-year 2016 --estimate
+uv run python -B -X utf8 scripts/backfill_step1b.py --month 2016-01 --compare-legacy
+```
+
+预算确认后可启动或续跑同一范围。`--max-requests` 是每次进程的 HTTP 尝试预算，每个网关批次最多 35 次。`--rate-limit-sec` 指定两次请求开始之间的最短间隔。即使没有断点，`--resume` 也可启动首次回填。
+
+```sh
+uv run python -B -X utf8 scripts/backfill_step1b.py --start-year 2016 --end-year 2016 --max-requests 500 --rate-limit-sec 0.35 --fetch --resume
+```
+
+- 校验通过的回执跨月、跨年复用。日历固定使用 2015-11-01 至 2026-12-31 的主日历和一段上市年龄预热日历。证券名录按 L/D/P 归档，更名按固定年度窗口归档。
+- 事件从 2015Q4 起按报告期缓存。预告和快报用 `period`，财报披露用 `end_date`。触及上限或网关明确告知还有数据时才扩展偏移页。页面内容重复、报告期错配或必要回执不可用时，当前验收停在相应数据块。
+- 预告和快报用公告日，财报实际披露用 `actual_date`，三者统一在下一交易日 09:30 准入。`modify_date` 的原始修订记录保存在回执中。实际披露之后的修订不会推迟该次披露，晚到的预约信息也不会写入较早版本。[Tushare 财报披露字段定义](https://tushare.pro/document/2?doc_id=162)
+- 达到预算、遇到 429 或传输错误时，程序保存断点并返回退出码 75。续跑跳过所有已归档回执，重新尝试尚无回执的请求。每个自然月通过后发布快照和校验报告，年末汇总完整自然年，完成所选范围后生成统一目录。`register_parquet_views(path)` 先校验主清单，再注册 DuckDB 只读视图。
+- 断点位于 `data/raw/step1b/backfill_state/`，全年与跨年目录位于 `data/lake/step1b_catalogs/`，发布路径记录在对应验收报告里。每次回填冻结 `--as-of`，尚未完成的月份单列为延后处理。更新未完成报告期的数据时使用独立的原始档案版本。
+- [已核验代码变更表](src/alpha_lake/verified_code_changes.json) 是自动去重的依据。对 OHLCV 与昨收、成交额完全相同且一方缺板价的其他证券，只记录为待核实候选，原有板价验收规则继续执行。候选按月汇总在 `reports/unverified_code_change_candidates.json`。
+
+[2016 年预算](reports/step1b_backfill_2016_budget.json) · [2016 年 1 月离线对账](reports/step1b_backfill_jan2016_reconciliation.json)
 
 ### 2016 年板价与研报诊断
 

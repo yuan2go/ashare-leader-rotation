@@ -11,22 +11,30 @@ import re
 from .config import SHANGHAI
 from .schemas import INDEX_CODES, MONTHLY_PROXY, OFFICIAL_MEMBERSHIP
 from .step1b_source import (
-    DAILY_APIS, INDEX_SIZE, Archive, Chunk, EvidenceError, chunk, code_of, compact,
-    calendar_chunk, daily_chunk, digest, month_windows, number, optional_day, read_calendar, vendor_day,
+    DAILY_APIS, INDEX_SIZE, Archive, Chunk, EvidenceError, Receipt, chunk, code_of, compact,
+    calendar_chunk, daily_chunk, digest, month_windows, number, optional_day, paged_chunks, read_calendar, vendor_day,
 )
 
 PRICE_FIELDS = ("open", "high", "low", "close", "pre_close")
 BASIC_FIELDS = ("turnover_rate", "turnover_rate_f", "volume_ratio", "pe_ttm", "pb", "total_mv", "circ_mv")
 ST_MARK = re.compile(r"^(?:S\*?ST|\*?ST)(?![A-Z])", re.I)
 BSE_FIRST_SESSION = date(2021, 11, 15)
-CODE_CHANGES = (
-    ("000022.SZ", "001872.SZ", date(2018, 12, 26), "深赤湾A",
-     "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF"),
-    ("000043.SZ", "001914.SZ", date(2019, 12, 16), "中航善达",
-     "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF"),
-    ("300114.SZ", "302132.SZ", date(2025, 2, 17), "中航电测",
-     "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF"),
-)
+def load_code_changes(path: Path) -> tuple:
+    registry = json.loads(path.read_bytes())
+    changes, seen = [], set()
+    for entry in registry:
+        old, new = (code_of(entry[key]) for key in ("old_code", "new_code"))
+        effective = date.fromisoformat(entry["effective_date"])
+        name, source = entry["old_name"], entry["source_ref"]
+        if (old == new or seen & {old, new} or old[-3:] != new[-3:]
+                or old[-3:] not in (".SH", ".SZ") or not name.strip() or not source.startswith("https://")):
+            raise EvidenceError("Invalid or overlapping verified code change")
+        changes.append((old, new, effective, name, source))
+        seen.update((old, new))
+    return tuple(changes)
+
+
+CODE_CHANGES = load_code_changes(Path(__file__).with_name("verified_code_changes.json"))
 VENUE_SUFFIXES = {"SSE": ".SH", "SZSE": ".SZ"}
 
 
@@ -230,10 +238,12 @@ def member_codes(day: dict) -> set[str]:
 
 def _by_symbol(archive: Archive, part: Chunk, day: date, symbols: set[str] | None, api: str) -> dict[str, dict]:
     receipt = archive.get(part)
-    if receipt is None or not receipt.usable:
-        return {}
+    return _market_symbols([receipt], day, symbols, api) if receipt is not None and receipt.usable else {}
+
+
+def _market_symbols(receipts: list[Receipt], day: date, symbols: set[str] | None, api: str) -> dict[str, dict]:
     result = {}
-    for row in receipt.rows("ts_code", "trade_date"):
+    for row in (row for receipt in receipts for row in receipt.rows("ts_code", "trade_date", allow_truncated=True)):
         symbol = code_of(row["ts_code"])
         if vendor_day(row["trade_date"]) != day:
             raise EvidenceError(f"Misdated {api} response")
@@ -258,20 +268,34 @@ def _market_day(
     archive: Archive, day: date, symbols: set[str], *, full_market: bool = False, audit: dict | None = None,
 ) -> tuple[list[Chunk], dict]:
     bulk = {api: daily_chunk(api, day) for api in DAILY_APIS}
-    parts = list(bulk.values())
+    parts, feeds = [], {}
     changed = {code for old, new, _, _, _ in CODE_CHANGES for code in (old, new) if {old, new} & symbols}
     requested = None if full_market else symbols | changed
-    records = {api: _by_symbol(archive, part, day, requested, api) for api, part in bulk.items()}
+    for api, part in bulk.items():
+        if full_market:
+            pages, receipts = paged_chunks(archive, part)
+        else:
+            receipt = archive.get(part)
+            pages, receipts = [part], [receipt] if receipt is not None and receipt.usable else None
+        parts.extend(pages)
+        feeds[api] = receipts
+    records = {api: _market_symbols(receipts, day, requested, api) if receipts else {}
+               for api, receipts in feeds.items()}
     duplicates = _deduplicate_codes(day, records)
     if audit is not None:
         audit["code_changes"] = duplicates
+        audit["unverified_code_changes"] = code_change_candidates(day, records) if full_market else []
         audit["bj_excluded"] = {
-            api: sum(str(row["ts_code"]).endswith(".BJ") for row in receipt.rows("ts_code"))
-            for api, part in bulk.items() if (receipt := archive.get(part)) is not None and receipt.usable
+            api: sum(str(row["ts_code"]).endswith(".BJ") for receipt in receipts
+                     for row in receipt.rows("ts_code", allow_truncated=True))
+            for api, receipts in feeds.items() if receipts
         }
+        audit["incomplete_market_feeds"] = [api for api, receipts in feeds.items() if receipts is None]
     for api in ("suspend_d", "daily", "adj_factor", "daily_basic", "stk_limit"):
         receipt = archive.get(bulk[api])
-        if receipt is None or receipt.status == "permission_denied":
+        if receipt is None or receipt.status == "permission_denied" or (full_market and not feeds[api]):
+            continue
+        if full_market and (not feeds["daily"] or not feeds["suspend_d"]):
             continue
         # An independently verified full-day suspension accounts for an absent daily bar.
         if api == "suspend_d":
@@ -308,7 +332,33 @@ def _deduplicate_codes(day: date, records: dict) -> list[dict]:
     return audit
 
 
-def namechange_chunks(archive: Archive, last: date) -> tuple[list[Chunk], list[Chunk]]:
+def code_change_candidates(day: date, records: dict) -> list[dict]:
+    """Flag matching traded bars when exactly one code has evidence of both limits."""
+    groups = defaultdict(list)
+    for code, row in records["daily"].items():
+        bar = tuple(number(row.get(key)) for key in (*PRICE_FIELDS, "vol", "amount"))
+        if None not in bar and bar[-2] > 0 and bar[-1] > 0:
+            groups[bar].append(code)
+    results = []
+    for codes in groups.values():
+        if len(codes) < 2:
+            continue
+        bounded, missing = [], []
+        for code in sorted(codes):
+            limit = records["stk_limit"].get(code, {})
+            up, down = number(limit.get("up_limit")), number(limit.get("down_limit"))
+            (bounded if up is not None and down is not None and 0 < down < up else missing).append(code)
+        for backed in bounded:
+            for unmatched in missing:
+                results.append({
+                    "trade_date": day.isoformat(), "code_with_boards": backed, "code_without_boards": unmatched,
+                    "daily_sha256": {code: digest(records["daily"][code]) for code in (backed, unmatched)},
+                    "status": "requires_verification",
+                })
+    return results
+
+
+def namechange_chunks(archive: Archive, last: date, *, shared: bool = False) -> tuple[list[Chunk], list[Chunk]]:
     requests, leaves = [], []
 
     def visit(first: date, end: date) -> None:
@@ -324,11 +374,20 @@ def namechange_chunks(archive: Archive, last: date) -> tuple[list[Chunk], list[C
 
     last = next(month_windows(last, last))[1]
     for year in range(1990, last.year + 1):
-        visit(date(year, 1, 1), min(date(year, 12, 31), last))
+        first, end = date(year, 1, 1), min(date(year, 12, 31), last)
+        jan_end = date(2016, 1, 31)
+        if shared and year == 2016 and end > jan_end and archive.get(
+            chunk("namechange", start_date=compact(first), end_date=compact(jan_end))
+        ) is not None:
+            visit(first, jan_end)
+            first = jan_end + timedelta(days=1)
+        visit(first, end)
     return requests, leaves
 
 
-def daily_requests(archive: Archive, membership: dict, *, full_market: bool = False) -> list[Chunk]:
+def daily_requests(
+    archive: Archive, membership: dict, *, full_market: bool = False, shared_names: bool = False,
+) -> list[Chunk]:
     requests, codes = [], set()
     for day, membership_today in membership.items():
         active = member_codes(membership_today)
@@ -336,6 +395,8 @@ def daily_requests(archive: Archive, membership: dict, *, full_market: bool = Fa
         requests.extend(_market_day(archive, day, active, full_market=full_market)[0])
         if full_market:
             requests.append(daily_chunk("stock_st", day))
+    if shared_names:
+        return requests
     if full_market:
         requests.extend(namechange_chunks(archive, max(membership))[0])
     else:
@@ -450,7 +511,7 @@ def _bar_row(key: dict, daily: dict, factor: dict, suspended: bool) -> dict | No
 
 
 def build_daily_rows(
-    archive: Archive, membership: dict, *, ranking_anchor: date | None = None,
+    archive: Archive, membership: dict, *, ranking_anchor: date | None = None, shared_names: list[Chunk] | None = None,
 ) -> tuple[dict, Counter, list[dict], dict]:
     outputs = {name: [] for name in ("instruments_all", "pit_index_members", "raw_daily_bars", "daily_basic",
                                     "daily_stk_limit", "pit_st_status")}
@@ -460,7 +521,9 @@ def build_daily_rows(
     intake = Counter()
     listings = _read_listings(archive, outputs, issues, intake)
     full_market = ranking_anchor is not None
-    name_leaves = namechange_chunks(archive, max(membership))[1] if full_market else None
+    name_leaves = shared_names
+    if full_market and name_leaves is None:
+        name_leaves = namechange_chunks(archive, max(membership))[1]
     if name_leaves is not None:
         issues["incomplete_namechange_windows"] += sum(
             (receipt := archive.get(part)) is None or not receipt.usable or len(receipt.items) >= 2000
@@ -468,8 +531,10 @@ def build_daily_rows(
         )
     name_history = _name_history(archive, symbols, name_leaves)
     if ranking_anchor is not None:
-        anchor_records = {api: _by_symbol(archive, daily_chunk(api, ranking_anchor), ranking_anchor, None, api)
-                          for api in ("daily", "daily_basic")}
+        anchor_records = {}
+        for api in ("daily", "daily_basic"):
+            _, receipts = paged_chunks(archive, daily_chunk(api, ranking_anchor))
+            anchor_records[api] = _market_symbols(receipts, ranking_anchor, None, api) if receipts else {}
         if not all(anchor_records.values()):
             issues["missing_previous_month_market_cap"] += 1
         _deduplicate_codes(ranking_anchor, anchor_records)
@@ -498,7 +563,8 @@ def build_daily_rows(
         for api in DAILY_APIS:
             part = next(part for part in parts if part.api == api)
             reply = archive.get(part)
-            if reply is None or reply.status == "permission_denied" or (full_market and reply.truncated):
+            if (reply is None or reply.status == "permission_denied"
+                    or (full_market and api in cleanup["incomplete_market_feeds"])):
                 audit[f"unavailable_{api}"] += 1
         for index, (release, weights) in today.items():
             outputs["pit_index_members"].extend(

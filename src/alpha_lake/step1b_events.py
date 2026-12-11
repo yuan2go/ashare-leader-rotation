@@ -7,7 +7,7 @@ from typing import Iterable
 
 from .pit_rules import map_event_tradable_clock
 from .step1b_daily import CODE_CHANGES, historical_code, member_codes
-from .step1b_source import Archive, Chunk, EvidenceError, chunk, code_of, compact, days, digest, number, optional_day, vendor_day
+from .step1b_source import Archive, Chunk, EvidenceError, chunk, code_of, compact, days, digest, number, optional_day, paged_chunks, vendor_day
 
 EVENT_APIS = ("forecast", "express", "disclosure_date")
 STAGE = {"forecast": "forecast", "express": "express", "disclosure_date": "financial"}
@@ -35,6 +35,35 @@ class EventWindow:
         if self.symbol is not None:
             params["ts_code"] = self.symbol
         return chunk(self.api + "_vip" if self.symbol is None else self.api, **params)
+
+
+@dataclass(frozen=True)
+class QuarterEvent:
+    api: str
+    period: date
+    request: Chunk
+    verified_page: bool = False
+
+
+def report_periods(through: date) -> tuple[date, ...]:
+    ends = ((3, 31), (6, 30), (9, 30), (12, 31))
+    return tuple(period for year in range(2015, through.year + 1) for month, last in ends
+                 if date(2015, 12, 31) <= (period := date(year, month, last)) <= through)
+
+
+def quarterly_requests(archive: Archive, periods: tuple[date, ...]) -> tuple[list[Chunk], list[QuarterEvent]]:
+    requests, leaves = [], []
+    for period in periods:
+        for api in EVENT_APIS:
+            item = (chunk(api, end_date=compact(period)) if api == "disclosure_date"
+                    else chunk(f"{api}_vip", period=compact(period)))
+            parts, receipts = paged_chunks(archive, item)
+            requests.extend(parts)
+            if receipts is None:
+                leaves.append(QuarterEvent(api, period, parts[-1]))
+            else:
+                leaves.extend(QuarterEvent(api, period, part, verified_page=True) for part in parts)
+    return requests, leaves
 
 
 def _roots(start: date, end: date) -> Iterable[EventWindow]:
@@ -126,33 +155,52 @@ def _normalize_values(api: str, row: dict) -> dict:
 
 
 def build_event_rows(
-    archive: Archive, leaves: list[EventWindow], membership: dict, calendar: tuple[date, ...],
+    archive: Archive, leaves: list[EventWindow | QuarterEvent], membership: dict, calendar: tuple[date, ...],
 ) -> tuple[dict, Counter, Counter]:
     admitted = {dataset: [] for dataset in DATASET.values()}
     issues, excluded = Counter(), Counter()
     members = {day: member_codes(value) for day, value in membership.items()}
     scope = set().union(*members.values())
+    lower = max((day for day in calendar if members and day < min(members)), default=None)
+    upper = max(members, default=None)
     for old, new, _, _, _ in CODE_CHANGES:
         if {old, new} & scope:
             scope.update((old, new))
     versions: dict[tuple, dict[str, dict]] = defaultdict(dict)
+    quarterly_disclosures = set()
     for leaf in leaves:
         receipt = archive.get(leaf.request)
-        if receipt is None or not receipt.usable:
+        quarterly = isinstance(leaf, QuarterEvent)
+        if receipt is None or (not leaf.verified_page if quarterly else not receipt.usable):
             issues[f"unavailable_or_truncated_{leaf.api}"] += 1
             continue
-        for row in receipt.rows("ts_code", "ann_date", "end_date"):
+        for row in receipt.rows("ts_code", "ann_date", "end_date", allow_truncated=quarterly):
+            if quarterly and vendor_day(row["end_date"]) != leaf.period:
+                raise EvidenceError("Event response escapes its requested fiscal period")
             symbol = code_of(row["ts_code"])
-            if leaf.symbol is not None and symbol != leaf.symbol:
+            if not quarterly and leaf.symbol is not None and symbol != leaf.symbol:
                 raise EvidenceError("Single-symbol event chunk returned another security")
             if symbol not in scope:
                 excluded["outside_universe_union"] += 1
                 continue
             try:
+                disclosure = leaf.api == "disclosure_date"
                 actual = optional_day(row.get("actual_date"))
-                ann = vendor_day(row["ann_date"])
+                if quarterly and disclosure and actual is None:
+                    excluded["schedule_only"] += 1
+                    continue
+                ann = actual if quarterly and disclosure else vendor_day(row["ann_date"])
+                if quarterly and (lower is None or upper is None or not lower <= ann < upper):
+                    continue
                 fiscal = vendor_day(row["end_date"])
                 payload = _normalize_values(leaf.api, row)
+                if quarterly and disclosure:
+                    schedule_ann = optional_day(row.get("ann_date"))
+                    revision = payload["disclosure_revision_date"]
+                    if schedule_ann is None or schedule_ann > actual or (revision is not None and revision > actual):
+                        # The actual disclosure is separate from the provider's latest schedule metadata.
+                        payload["scheduled_disclosure_date"] = None
+                        payload["disclosure_revision_date"] = None
             except ValueError:
                 issues[f"ambiguous_{leaf.api}_date_or_version"] += 1
                 continue
@@ -160,11 +208,12 @@ def build_event_rows(
                 # A schedule has no earnings disclosure event.
                 excluded["schedule_only"] += 1
                 continue
-            request_date = actual if leaf.api == "disclosure_date" and leaf.disclosure_filter == "actual_date" else ann
-            if not leaf.start <= request_date <= leaf.end:
-                raise EvidenceError("Event response date escapes its requested chunk")
-            if leaf.api == "disclosure_date":
-                ann = max(stamp for stamp in (ann, actual, payload["disclosure_revision_date"]) if stamp is not None)
+            if not quarterly:
+                request_date = actual if leaf.api == "disclosure_date" and leaf.disclosure_filter == "actual_date" else ann
+                if not leaf.start <= request_date <= leaf.end:
+                    raise EvidenceError("Event response date escapes its requested chunk")
+                if leaf.api == "disclosure_date":
+                    ann = max(stamp for stamp in (ann, actual, payload["disclosure_revision_date"]) if stamp is not None)
             if (leaf.api == "express" and fiscal > ann) or (leaf.api == "disclosure_date" and fiscal > actual):
                 issues["financial_event_before_fiscal_close"] += 1
                 continue
@@ -184,6 +233,8 @@ def build_event_rows(
             fingerprint = digest(row)
             # An announcement date is the stable revision key across independent monthly builds.
             key = (leaf.api, event_id, ann.toordinal())
+            if quarterly and leaf.api == "disclosure_date":
+                quarterly_disclosures.add(key)
             versions[key][fingerprint] = {
                 "event_id": event_id, "ts_code": symbol, "fiscal_period": fiscal, "stage": stage,
                 "revision_seq": ann.toordinal(), "ann_date": ann,
@@ -192,9 +243,19 @@ def build_event_rows(
                 "first_tradable_session": effective, "first_tradable_window": clock.first_tradable_window,
                 "raw_sha256": fingerprint, **payload,
             }
-    for (api, _, _), payloads in sorted(versions.items()):
+    for key, payloads in sorted(versions.items()):
+        api = key[0]
         if len(payloads) == 1:
             admitted[DATASET[api]].append(next(iter(payloads.values())))
+        elif key in quarterly_disclosures:
+            # Schedule variants describe the same actual disclosure. Keep the actual event
+            # and withhold any disputed schedule metadata.
+            row = payloads[min(payloads)].copy()
+            for field in ("scheduled_disclosure_date", "disclosure_revision_date"):
+                if len({value[field] for value in payloads.values()}) > 1:
+                    row[field] = None
+            admitted[DATASET[api]].append(row)
+            excluded["duplicate_disclosure_schedule_variants"] += len(payloads) - 1
         else:
             issues["conflicting_same_day_event_versions"] += 1
     return admitted, issues, excluded

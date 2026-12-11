@@ -20,10 +20,10 @@ from .step1b_daily import (
     IndexRelease, build_daily_rows, daily_requests, earlier_cached_membership, index_inventory, listing_chunks,
     member_codes, membership_by_session, membership_chunks, read_index_evidence,
 )
-from .step1b_events import EventWindow, build_event_rows, event_requests
+from .step1b_events import EventWindow, QuarterEvent, build_event_rows, event_requests, quarterly_requests
 from .step1b_source import (
     MAX_REQUESTS, Archive, Chunk, EvidenceError, audit_chunks, calendar_chunk,
-    check_window, daily_chunk, digest, fetch_chunks, read_calendar, vendor_day,
+    check_window, daily_chunk, digest, fetch_chunks, paged_chunks, read_calendar, vendor_day,
 )
 
 
@@ -35,39 +35,47 @@ class LakePlan:
     membership: dict
     index_evidence_candidates: list[dict]
     membership_gaps: list[dict]
-    event_leaves: list[EventWindow]
+    event_leaves: list[EventWindow | QuarterEvent]
     rule_calendar: tuple[date, ...] = ()
     ranking_anchor: date | None = None
     tier: str = OFFICIAL_MEMBERSHIP
+    shared_names: list[Chunk] | None = None
 
 
 def lake_plan(
     archive: Archive, first: date, last: date, releases: tuple[IndexRelease, ...],
-    tier: str = OFFICIAL_MEMBERSHIP,
+    tier: str = OFFICIAL_MEMBERSHIP, *, calendar_override: tuple[date, ...] | None = None,
+    shared_names: list[Chunk] | None = None, periods: tuple[date, ...] | None = None,
+    event_archive: Archive | None = None,
 ) -> LakePlan:
     check_window(first, last)
     calendar_first, calendar_last = first - timedelta(days=40), last + timedelta(days=40)
     index_chunks = membership_chunks(first, last, releases)
-    chunks = [calendar_chunk(calendar_first, calendar_last), *listing_chunks(archive)[0], *index_chunks]
-    calendar = read_calendar(archive, calendar_first, calendar_last)
+    calendar_chunks = [calendar_chunk(calendar_first, calendar_last)] if calendar_override is None else []
+    chunks = [*calendar_chunks, *listing_chunks(archive)[0], *index_chunks]
+    calendar = read_calendar(archive, calendar_first, calendar_last) if calendar_override is None else calendar_override
     snapshots, candidates = index_inventory(archive, index_chunks)
     if calendar is None:
         return LakePlan(chunks, (), (), {}, candidates, [], [], tier=tier)
     sessions = tuple(day for day in calendar if first <= day <= last)
     before = max((day for day in calendar if day < first), default=None)
-    if before is None or not any(day > last for day in calendar):
+    if before is None or (calendar_override is None and not any(day > last for day in calendar)):
         raise EvidenceError("Trading calendar must bracket the monthly admission window")
     rule_calendar = ()
     anchor = None
     membership_calendar = calendar
     if tier == MONTHLY_PROXY:
-        history_first, history_last = first - timedelta(days=240), calendar_first - timedelta(days=1)
-        chunks.append(calendar_chunk(history_first, history_last))
-        history = read_calendar(archive, history_first, history_last)
-        if history:
-            rule_calendar = (*history, *calendar)
+        if calendar_override is not None:
+            rule_calendar = calendar_override
+        else:
+            history_first, history_last = first - timedelta(days=240), calendar_first - timedelta(days=1)
+            chunks.append(calendar_chunk(history_first, history_last))
+            history = read_calendar(archive, history_first, history_last)
+            if history:
+                rule_calendar = (*history, *calendar)
         anchor = max(day for day in calendar if day < first.replace(day=1))
-        chunks.extend(daily_chunk(api, anchor) for api in ("daily", "daily_basic"))
+        for api in ("daily", "daily_basic"):
+            chunks.extend(paged_chunks(archive, daily_chunk(api, anchor))[0])
         older_chunks, older_snapshots, older_candidates, membership_calendar = earlier_cached_membership(
             archive, anchor, snapshots, rule_calendar or calendar,
         )
@@ -78,10 +86,13 @@ def lake_plan(
     leaves = []
     if membership:
         all_symbols = set().union(*(member_codes(day) for day in membership.values()))
-        events, leaves = event_requests(archive, before, last, all_symbols)
-        chunks.extend(events)
-        chunks.extend(daily_requests(archive, membership, full_market=tier == MONTHLY_PROXY))
-    return LakePlan(chunks, calendar, sessions, membership, candidates, gaps, leaves, rule_calendar, anchor, tier)
+        events, leaves = (event_requests(archive, before, last, all_symbols) if periods is None
+                          else quarterly_requests(event_archive or archive, periods))
+        if event_archive is None:
+            chunks.extend(events)
+        chunks.extend(daily_requests(archive, membership, full_market=tier == MONTHLY_PROXY,
+                                     shared_names=shared_names is not None))
+    return LakePlan(chunks, calendar, sessions, membership, candidates, gaps, leaves, rule_calendar, anchor, tier, shared_names)
 
 
 def _local_path(settings: Settings, path: Path) -> Path:
@@ -139,6 +150,7 @@ def _publish_lake(
 
 def acceptance(
     archive: Archive, plan: LakePlan, settings: Settings, first: date, last: date, releases: tuple[IndexRelease, ...],
+    *, event_archive: Archive | None = None,
 ) -> dict:
     issues = Counter()
     if not plan.calendar:
@@ -150,8 +162,12 @@ def acceptance(
     if plan.tier == MONTHLY_PROXY and len([day for day in plan.rule_calendar if day < first]) < 120:
         issues["missing_rule_calendar_lookback"] += 1
     if plan.membership:
-        daily, daily_issues, day_counts, intake = build_daily_rows(archive, plan.membership, ranking_anchor=plan.ranking_anchor)
-        event, event_issues, event_excluded = build_event_rows(archive, plan.event_leaves, plan.membership, plan.calendar)
+        daily, daily_issues, day_counts, intake = build_daily_rows(
+            archive, plan.membership, ranking_anchor=plan.ranking_anchor, shared_names=plan.shared_names,
+        )
+        event, event_issues, event_excluded = build_event_rows(
+            event_archive or archive, plan.event_leaves, plan.membership, plan.calendar,
+        )
         issues.update(daily_issues)
         issues.update(event_issues)
         rows = daily | event

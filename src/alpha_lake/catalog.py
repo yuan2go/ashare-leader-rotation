@@ -4,10 +4,11 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import stat
 from datetime import UTC, date, datetime
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import duckdb
 import pyarrow as pa
@@ -302,3 +303,43 @@ def register_parquet_views(root: Path, connection: duckdb.DuckDBPyConnection | N
             connection.close()
         raise
     return connection
+
+
+def combine_snapshots(destination: Path, roots: list[Path]) -> dict:
+    """Build a verified catalog from immutable month or year snapshots."""
+    if not roots:
+        raise SnapshotError("A combined snapshot needs at least one verified input")
+    groups = {}
+    for root in roots:
+        manifest = verify_snapshot_manifest(root)
+        for entry in manifest["files"]:
+            relative = Path(entry["path"])
+            group = groups.setdefault(relative.parent, {})
+            group.setdefault(entry["sha256"], root / relative)
+    if destination.exists():
+        return verify_snapshot_manifest(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".combined-", dir=destination.parent) as temporary:
+        candidate = Path(temporary) / "snapshot"
+        with duckdb.connect(":memory:") as db:
+            for partition, sources in sorted(groups.items()):
+                paths = list(sources.values())
+                dataset, keys = _split_partition(partition / "part-000.parquet")
+                if len(paths) == 1:
+                    output = candidate / partition / "part-000.parquet"
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    try:
+                        os.link(paths[0], output)
+                    except OSError:
+                        shutil.copyfile(paths[0], output)
+                    continue
+                db.read_parquet([str(path) for path in paths], hive_partitioning=False).create_view("parts", replace=True)
+                sql = ("SELECT trade_date, bool_or(in_snapshot_window) AS in_snapshot_window FROM parts "
+                       "GROUP BY trade_date ORDER BY trade_date" if dataset == "trading_sessions" else
+                       "SELECT DISTINCT * FROM parts ORDER BY " + ", ".join(DATASETS[dataset].primary_key))
+                table = db.execute(sql).to_arrow_table().cast(DATASETS[dataset].schema)
+                write_partition(candidate, dataset, keys, table)
+        create_snapshot_manifest(candidate)
+        manifest = verify_snapshot_manifest(candidate)
+        candidate.rename(destination)
+    return manifest

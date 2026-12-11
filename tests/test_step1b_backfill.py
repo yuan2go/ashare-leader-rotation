@@ -1,0 +1,194 @@
+"""Offline coverage for quarterly requests, replay and the backfill coordinator."""
+
+from datetime import date
+import json
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+import requests
+
+from alpha_lake import step1b_backfill, step1b_source
+from alpha_lake.catalog import combine_snapshots, register_parquet_views, verify_snapshot_manifest
+from alpha_lake.config import Settings
+from alpha_lake.step1b import _publish_lake
+from alpha_lake.step1b_backfill import PAUSED, run
+from alpha_lake.step1b_daily import CODE_CHANGES, code_change_candidates
+from alpha_lake.step1b_events import build_event_rows, quarterly_requests
+from alpha_lake.step1b_source import Archive, EvidenceError, chunk
+
+A, B, C = "000001.SZ", "000002.SZ", "000003.SZ"
+JAN = date(2016, 1, 4)
+FEB = date(2016, 2, 1)
+PRIOR = date(2015, 12, 31)
+PERIOD = date(2016, 3, 31)
+CALENDAR = (PRIOR, JAN, date(2016, 1, 5), date(2016, 1, 29), FEB, date(2016, 2, 2))
+
+
+@pytest.fixture(autouse=True)
+def forbid_market_http(monkeypatch):
+    def fail(*args, **kwargs):
+        pytest.fail("Backfill unit tests forbid market HTTP")
+
+    monkeypatch.setattr(requests.sessions.Session, "request", fail)
+
+
+def save(archive, part, rows=(), *, more=False):
+    fields = part.fields.split(",")
+    return archive.save(part, status="ok" if rows else "empty", fields=fields,
+                        items=[[row.get(key) for key in fields] for row in rows], provider_has_more=more)
+
+
+def membership(day, *codes):
+    return {day: {"000905.SH": (None, dict.fromkeys(codes, 1.0))}}
+
+
+def test_quarter_pages_are_cached_once_and_sliced_by_admission_day(tmp_path, monkeypatch):
+    monkeypatch.setitem(step1b_source.CAPS, "forecast_vip", 2)
+    archive = Archive(tmp_path)
+    roots, _ = quarterly_requests(archive, (PERIOD,))
+    assert {(item.api, tuple(dict(item.args))) for item in roots} == {
+        ("forecast_vip", ("period",)), ("express_vip", ("period",)), ("disclosure_date", ("end_date",)),
+    }
+    forecast = roots[0]
+    rows = [
+        {"ts_code": A, "ann_date": "20160101", "end_date": "20160331"},
+        {"ts_code": B, "ann_date": "20160129", "end_date": "20160331"},
+    ]
+    save(archive, forecast, rows)
+    for part in roots[1:]:
+        save(archive, part)
+    calls, leaves = quarterly_requests(archive, (PERIOD,))
+    page = chunk("forecast_vip", period="20160331", limit="2", offset="2")
+    assert page in calls and not any(leaf.verified_page for leaf in leaves if leaf.api == "forecast")
+    save(archive, page, [{"ts_code": C, "ann_date": "20160129", "end_date": "20160331"}])
+    calls, leaves = quarterly_requests(archive, (PERIOD,))
+    assert all(archive.get(part) for part in calls)
+    portions = []
+    for day in (JAN, FEB):
+        outputs, issues, _ = build_event_rows(archive, leaves, membership(day, A, B, C), CALENDAR)
+        assert not issues
+        portions.append([(row["ts_code"], row["first_tradable_session"], row["first_tradable_window"])
+                         for row in outputs["events_forecast"]])
+    assert portions == [[(A, JAN, "09:30")], [(B, FEB, "09:30"), (C, FEB, "09:30")]]
+
+
+def test_repeated_vendor_page_fails_without_further_requests(tmp_path, monkeypatch):
+    monkeypatch.setitem(step1b_source.CAPS, "forecast_vip", 1)
+    archive = Archive(tmp_path)
+    first = chunk("forecast_vip", period="20160331")
+    page = chunk("forecast_vip", period="20160331", limit="1", offset="1")
+    row = {"ts_code": A, "ann_date": "20160101", "end_date": "20160331"}
+    save(archive, first, [row])
+    save(archive, page, [row])
+    with pytest.raises(EvidenceError, match="overlapping rows"):
+        quarterly_requests(archive, (PERIOD,))
+
+
+def test_actual_disclosure_survives_later_schedule_revision(tmp_path):
+    archive = Archive(tmp_path)
+    roots, _ = quarterly_requests(archive, (PRIOR,))
+    save(archive, roots[0])
+    save(archive, roots[1])
+    raw = {"ts_code": A, "ann_date": "20160120", "end_date": "20151231",
+           "pre_date": "20160617", "actual_date": "20160101", "modify_date": "20160617,20160802"}
+    save(archive, roots[2], [raw, {**raw, "pre_date": "20160901"}, {**raw, "ts_code": B, "actual_date": None}])
+    _, leaves = quarterly_requests(archive, (PRIOR,))
+    result, issues, excluded = build_event_rows(archive, leaves, membership(JAN, A, B), CALENDAR)
+    assert not issues and excluded["schedule_only"] == 1 and excluded["duplicate_disclosure_schedule_variants"] == 1
+    row, = result["events_disclosure"]
+    assert row["ann_date"] == row["actual_disclosure_date"] == date(2016, 1, 1)
+    assert (row["first_tradable_session"], row["first_tradable_window"]) == (JAN, "09:30")
+    assert row["scheduled_disclosure_date"] is None and row["disclosure_revision_date"] is None
+
+
+def _response(status=200):
+    reply = MagicMock(status_code=status)
+    reply.__enter__.return_value = reply
+    reply.json.return_value = {"code": 0, "data": {"fields": [], "items": []}}
+    return reply
+
+
+def _runner(tmp_path, monkeypatch, count):
+    settings = Settings(tmp_path, "offline-fixture-token")
+    planned = [chunk("namechange", ts_code=f"{i:06d}.SZ") for i in range(count)]
+    monkeypatch.setattr(step1b_backfill, "_shared", lambda *args: (planned, []))
+    transport = MagicMock()
+    transport.post.return_value = _response()
+
+    def invoke(maximum, *, resume=False):
+        return run(settings, date(2016, 1, 1), date(2016, 1, 31), date(2017, 1, 1), "v1",
+                   maximum, 0, fetch=True, resume=resume, session=transport)
+
+    return invoke, transport
+
+
+def test_resume_spans_probe_batches_without_replaying_receipts(tmp_path, monkeypatch):
+    invoke, transport = _runner(tmp_path, monkeypatch, 40)
+    code, first = invoke(36)
+    assert code == PAUSED and first["stop_reason"] == "budget_exhausted"
+    assert first["last_batch_sizes"] == [35, 1]
+    code, resumed = invoke(2, resume=True)
+    assert code == PAUSED and resumed["total_market_http_attempts"] == 38
+    assert resumed["last_run_market_http_requests"] == 2
+    queries = [str(call.kwargs["json"]["params"]) for call in transport.post.call_args_list]
+    assert len(queries) == len(set(queries)) == 38
+    checkpoint, = (tmp_path / "data" / "raw" / "step1b" / "backfill_state").glob("*.json")
+    assert json.loads(checkpoint.read_bytes())["total_market_http_attempts"] == 38
+
+
+@pytest.mark.parametrize(("failure", "reason"), [
+    (_response(429), "rate_limited"), (requests.ConnectionError("offline"), "transport_error"),
+])
+def test_429_and_network_pause_retry_only_unfinished_request(tmp_path, monkeypatch, failure, reason):
+    invoke, transport = _runner(tmp_path, monkeypatch, 3)
+    transport.post.side_effect = [_response(), failure]
+    code, first = invoke(10)
+    assert code == PAUSED and first["stop_reason"] == reason and first["failed_attempts"] == 1
+    transport.post.side_effect = None
+    code, resumed = invoke(1, resume=True)
+    assert code == PAUSED and resumed["total_market_http_attempts"] == 3
+    calls = [call.kwargs["json"]["params"] for call in transport.post.call_args_list]
+    assert calls[0] != calls[1] == calls[2]
+
+
+def test_candidate_requires_equal_traded_bars_and_one_missing_side(tmp_path):
+    assert len(CODE_CHANGES) == 3
+    bar = dict.fromkeys(("open", "high", "low", "close", "pre_close", "vol", "amount"), 12.0)
+    records = {"daily": {A: {**bar, "ts_code": A}, B: {**bar, "ts_code": B},
+                         C: {**bar, "ts_code": C, "amount": 13.0}},
+               "stk_limit": {A: {"up_limit": 13, "down_limit": 11}, B: {"up_limit": 13}}}
+    candidate, = code_change_candidates(JAN, records)
+    assert (candidate["code_with_boards"], candidate["code_without_boards"]) == (A, B)
+    assert set(candidate["daily_sha256"]) == {A, B}
+    assert candidate["status"] == "requires_verification" and set(records["daily"]) == {A, B, C}
+    report = {"session_issues": [{"unverified_code_changes": [candidate]}]}
+    settings = Settings(tmp_path)
+    assert step1b_backfill._record_candidates(settings, JAN, report) == 1
+    assert step1b_backfill._record_candidates(settings, JAN, report) == 1
+    artifact = settings.reports_dir / "unverified_code_change_candidates.json"
+    assert json.loads(artifact.read_bytes())["candidates"] == [candidate]
+
+
+def test_combined_catalog_keeps_one_master_key_and_merges_calendar_flags(tmp_path):
+    settings = Settings(tmp_path)
+    instrument = {"ts_code": A, "symbol": "000001", "name": "test", "exchange": "SZSE", "list_status": "L",
+                  "list_date": date(2000, 1, 1)}
+    anchor = {"ts_code": A, "trade_date": JAN, "total_mv": 100.0}
+    snapshots = []
+    for day, first_flag in ((JAN, True), (FEB, False)):
+        rows = {"instruments_all": [instrument], "daily_basic": [anchor],
+                "trading_sessions": [{"trade_date": JAN, "in_snapshot_window": first_flag}]}
+        if day == FEB:
+            rows["trading_sessions"].append({"trade_date": FEB, "in_snapshot_window": True})
+        snap, _ = _publish_lake(settings, day, day, rows, ())
+        snapshots.append(Path(tmp_path) / snap)
+    combined = tmp_path / "catalog"
+    outcome = combine_snapshots(combined, snapshots)
+    assert outcome["snapshot_id"] == verify_snapshot_manifest(combined)["snapshot_id"]
+    with register_parquet_views(combined) as db:
+        assert db.execute("SELECT trade_date, in_snapshot_window FROM trading_sessions ORDER BY 1").fetchall() == [
+            (JAN, True), (FEB, True),
+        ]
+        assert db.execute("SELECT count(*) FROM instruments_all").fetchone() == (1,)
+        assert db.execute("SELECT count(*) FROM daily_basic").fetchone() == (1,)

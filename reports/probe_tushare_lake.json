@@ -1,12 +1,1498 @@
 {
-  "created_at": "2026-12-11T04:53:36.609539+00:00",
-  "mode": "offline",
-  "status": "configuration_only",
-  "token_configured": false,
+  "created_at": "2026-12-11T05:04:14.427045+00:00",
+  "mode": "fetch",
+  "status": "sampled",
+  "token_configured": true,
   "endpoint_configured": true,
-  "market_http_requests": 0,
+  "market_http_requests": 32,
   "max_requests": 35,
-  "observed_max_rows_by_api": {},
-  "earliest_sampled_stk_limit_day_with_bounds": null,
-  "requests": []
+  "observed_max_rows_by_api": {
+    "trade_cal": 4018,
+    "stock_basic": 5583,
+    "index_weight": 1000,
+    "namechange": 14,
+    "daily": 5400,
+    "adj_factor": 5418,
+    "daily_basic": 5400,
+    "stk_limit": 5500,
+    "forecast_vip": 261,
+    "express_vip": 16,
+    "disclosure_date": 104,
+    "report_rc": 1053
+  },
+  "earliest_sampled_stk_limit_day_with_bounds": "2016-06-15",
+  "requests": [
+    {
+      "group": "calendar",
+      "api": "trade_cal",
+      "params": {
+        "exchange": "SSE",
+        "start_date": "20160101",
+        "end_date": "20261231"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "exchange",
+        "cal_date",
+        "is_open",
+        "pretrade_date"
+      ],
+      "rows": 4018,
+      "duration_ms": 3687.0,
+      "sample": {
+        "date_span": {
+          "field": "cal_date",
+          "first": "2016-01-01",
+          "last": "2026-12-31",
+          "rows_by_year": {
+            "2016": 366,
+            "2020": 366,
+            "2025": 365
+          }
+        },
+        "expected_calendar_days": 4018,
+        "distinct_dates": 4018,
+        "missing_days": 0,
+        "extra_days": 0,
+        "open_sessions": 2672,
+        "complete_calendar_sample": true
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "instruments",
+      "api": "stock_basic",
+      "params": {
+        "list_status": "L"
+      },
+      "requested_fields": [
+        "ts_code",
+        "symbol",
+        "name",
+        "exchange",
+        "market",
+        "list_status",
+        "list_date",
+        "delist_date"
+      ],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "ts_code",
+        "symbol",
+        "name",
+        "exchange",
+        "market",
+        "list_status",
+        "list_date",
+        "delist_date"
+      ],
+      "rows": 5583,
+      "duration_ms": 1218.0,
+      "sample": {
+        "distinct_codes": 5583,
+        "date_span": {
+          "field": "list_date",
+          "first": "1990-12-19",
+          "last": "2026-12-11",
+          "rows_by_year": {
+            "2016": 225,
+            "2020": 432,
+            "2025": 116
+          }
+        },
+        "delist_date_present": 0,
+        "delist_date_coverage": 0.0
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "instruments",
+      "api": "stock_basic",
+      "params": {
+        "list_status": "D"
+      },
+      "requested_fields": [
+        "ts_code",
+        "symbol",
+        "name",
+        "exchange",
+        "market",
+        "list_status",
+        "list_date",
+        "delist_date"
+      ],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "ts_code",
+        "symbol",
+        "name",
+        "exchange",
+        "market",
+        "list_status",
+        "list_date",
+        "delist_date"
+      ],
+      "rows": 346,
+      "duration_ms": 625.0,
+      "sample": {
+        "distinct_codes": 345,
+        "date_span": {
+          "field": "list_date",
+          "first": "1990-12-01",
+          "last": "2023-02-01",
+          "rows_by_year": {
+            "2016": 2,
+            "2020": 5,
+            "2025": 0
+          }
+        },
+        "delist_date_present": 346,
+        "delist_date_coverage": 1.0
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "instruments",
+      "api": "stock_basic",
+      "params": {
+        "list_status": "P"
+      },
+      "requested_fields": [
+        "ts_code",
+        "symbol",
+        "name",
+        "exchange",
+        "market",
+        "list_status",
+        "list_date",
+        "delist_date"
+      ],
+      "status": "empty",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [],
+      "rows": 0,
+      "duration_ms": 375.0,
+      "sample": {
+        "distinct_codes": 0,
+        "date_span": {
+          "field": "list_date",
+          "first": null,
+          "last": null,
+          "rows_by_year": {
+            "2016": 0,
+            "2020": 0,
+            "2025": 0
+          }
+        },
+        "delist_date_present": 0,
+        "delist_date_coverage": null
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "index_membership",
+      "api": "index_weight",
+      "params": {
+        "index_code": "000905.SH",
+        "start_date": "20160601",
+        "end_date": "20160630"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "index_code",
+        "con_code",
+        "trade_date",
+        "weight"
+      ],
+      "rows": 500,
+      "duration_ms": 1437.0,
+      "sample": {
+        "date_span": {
+          "field": "trade_date",
+          "first": "2016-06-30",
+          "last": "2016-06-30",
+          "rows_by_year": {
+            "2016": 500,
+            "2020": 0,
+            "2025": 0
+          }
+        },
+        "expected_members_per_snapshot": 500,
+        "distinct_members_by_date": {
+          "2016-06-30": 500
+        },
+        "snapshot_count": 1,
+        "observed_cadence": "one_date_in_month"
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "index_membership",
+      "api": "index_weight",
+      "params": {
+        "index_code": "000905.SH",
+        "start_date": "20200601",
+        "end_date": "20200630"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "index_code",
+        "con_code",
+        "trade_date",
+        "weight"
+      ],
+      "rows": 500,
+      "duration_ms": 375.0,
+      "sample": {
+        "date_span": {
+          "field": "trade_date",
+          "first": "2020-06-30",
+          "last": "2020-06-30",
+          "rows_by_year": {
+            "2016": 0,
+            "2020": 500,
+            "2025": 0
+          }
+        },
+        "expected_members_per_snapshot": 500,
+        "distinct_members_by_date": {
+          "2020-06-30": 500
+        },
+        "snapshot_count": 1,
+        "observed_cadence": "one_date_in_month"
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "index_membership",
+      "api": "index_weight",
+      "params": {
+        "index_code": "000905.SH",
+        "start_date": "20250601",
+        "end_date": "20250630"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "index_code",
+        "con_code",
+        "trade_date",
+        "weight"
+      ],
+      "rows": 500,
+      "duration_ms": 375.0,
+      "sample": {
+        "date_span": {
+          "field": "trade_date",
+          "first": "2025-06-30",
+          "last": "2025-06-30",
+          "rows_by_year": {
+            "2016": 0,
+            "2020": 0,
+            "2025": 500
+          }
+        },
+        "expected_members_per_snapshot": 500,
+        "distinct_members_by_date": {
+          "2025-06-30": 500
+        },
+        "snapshot_count": 1,
+        "observed_cadence": "one_date_in_month"
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "index_membership",
+      "api": "index_weight",
+      "params": {
+        "index_code": "000852.SH",
+        "start_date": "20160601",
+        "end_date": "20160630"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "index_code",
+        "con_code",
+        "trade_date",
+        "weight"
+      ],
+      "rows": 1000,
+      "duration_ms": 375.0,
+      "sample": {
+        "date_span": {
+          "field": "trade_date",
+          "first": "2016-06-30",
+          "last": "2016-06-30",
+          "rows_by_year": {
+            "2016": 1000,
+            "2020": 0,
+            "2025": 0
+          }
+        },
+        "expected_members_per_snapshot": 1000,
+        "distinct_members_by_date": {
+          "2016-06-30": 1000
+        },
+        "snapshot_count": 1,
+        "observed_cadence": "one_date_in_month"
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "index_membership",
+      "api": "index_weight",
+      "params": {
+        "index_code": "000852.SH",
+        "start_date": "20200601",
+        "end_date": "20200630"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "index_code",
+        "con_code",
+        "trade_date",
+        "weight"
+      ],
+      "rows": 1000,
+      "duration_ms": 969.0,
+      "sample": {
+        "date_span": {
+          "field": "trade_date",
+          "first": "2020-06-30",
+          "last": "2020-06-30",
+          "rows_by_year": {
+            "2016": 0,
+            "2020": 1000,
+            "2025": 0
+          }
+        },
+        "expected_members_per_snapshot": 1000,
+        "distinct_members_by_date": {
+          "2020-06-30": 1000
+        },
+        "snapshot_count": 1,
+        "observed_cadence": "one_date_in_month"
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "index_membership",
+      "api": "index_weight",
+      "params": {
+        "index_code": "000852.SH",
+        "start_date": "20250601",
+        "end_date": "20250630"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "index_code",
+        "con_code",
+        "trade_date",
+        "weight"
+      ],
+      "rows": 1000,
+      "duration_ms": 1172.0,
+      "sample": {
+        "date_span": {
+          "field": "trade_date",
+          "first": "2025-06-30",
+          "last": "2025-06-30",
+          "rows_by_year": {
+            "2016": 0,
+            "2020": 0,
+            "2025": 1000
+          }
+        },
+        "expected_members_per_snapshot": 1000,
+        "distinct_members_by_date": {
+          "2025-06-30": 1000
+        },
+        "snapshot_count": 1,
+        "observed_cadence": "one_date_in_month"
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "st_name_intervals",
+      "api": "namechange",
+      "params": {
+        "ts_code": "000656.SZ"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "ts_code",
+        "name",
+        "start_date",
+        "end_date",
+        "ann_date",
+        "change_reason"
+      ],
+      "rows": 9,
+      "duration_ms": 594.0,
+      "sample": {
+        "date_span": {
+          "field": "start_date",
+          "first": "1996-11-28",
+          "last": "2026-07-02",
+          "rows_by_year": {
+            "2016": 0,
+            "2020": 0,
+            "2025": 0
+          }
+        },
+        "st_name_rows": 5,
+        "interval_fields_present": true,
+        "reason_field_present": true
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "st_name_intervals",
+      "api": "namechange",
+      "params": {
+        "ts_code": "600870.SH"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "ts_code",
+        "name",
+        "start_date",
+        "end_date",
+        "ann_date",
+        "change_reason"
+      ],
+      "rows": 14,
+      "duration_ms": 297.0,
+      "sample": {
+        "date_span": {
+          "field": "start_date",
+          "first": "1995-02-28",
+          "last": "2022-06-02",
+          "rows_by_year": {
+            "2016": 1,
+            "2020": 0,
+            "2025": 0
+          }
+        },
+        "st_name_rows": 7,
+        "interval_fields_present": true,
+        "reason_field_present": true
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "daily_microstructure",
+      "api": "daily",
+      "params": {
+        "trade_date": "20160615"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "ts_code",
+        "trade_date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "pre_close",
+        "change",
+        "pct_chg",
+        "vol",
+        "amount"
+      ],
+      "rows": 2613,
+      "duration_ms": 2469.0,
+      "sample": {
+        "date_span": {
+          "field": "trade_date",
+          "first": "2016-06-15",
+          "last": "2016-06-15",
+          "rows_by_year": {
+            "2016": 2613,
+            "2020": 0,
+            "2025": 0
+          }
+        },
+        "distinct_codes": 2613
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "daily_microstructure",
+      "api": "adj_factor",
+      "params": {
+        "trade_date": "20160615"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "ts_code",
+        "trade_date",
+        "adj_factor"
+      ],
+      "rows": 2858,
+      "duration_ms": 906.0,
+      "sample": {
+        "date_span": {
+          "field": "trade_date",
+          "first": "2016-06-15",
+          "last": "2016-06-15",
+          "rows_by_year": {
+            "2016": 2858,
+            "2020": 0,
+            "2025": 0
+          }
+        },
+        "distinct_codes": 2858
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "daily_microstructure",
+      "api": "daily_basic",
+      "params": {
+        "trade_date": "20160615"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "ts_code",
+        "trade_date",
+        "close",
+        "turnover_rate",
+        "turnover_rate_f",
+        "volume_ratio",
+        "pe",
+        "pe_ttm",
+        "pb",
+        "ps",
+        "ps_ttm",
+        "dv_ratio",
+        "dv_ttm",
+        "total_share",
+        "float_share",
+        "free_share",
+        "total_mv",
+        "circ_mv"
+      ],
+      "rows": 2575,
+      "duration_ms": 1922.0,
+      "sample": {
+        "date_span": {
+          "field": "trade_date",
+          "first": "2016-06-15",
+          "last": "2016-06-15",
+          "rows_by_year": {
+            "2016": 2575,
+            "2020": 0,
+            "2025": 0
+          }
+        },
+        "distinct_codes": 2575,
+        "turnover_rate_f_present": true
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "daily_microstructure",
+      "api": "stk_limit",
+      "params": {
+        "trade_date": "20160615"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "trade_date",
+        "ts_code",
+        "up_limit",
+        "down_limit"
+      ],
+      "rows": 2862,
+      "duration_ms": 922.0,
+      "sample": {
+        "date_span": {
+          "field": "trade_date",
+          "first": "2016-06-15",
+          "last": "2016-06-15",
+          "rows_by_year": {
+            "2016": 2862,
+            "2020": 0,
+            "2025": 0
+          }
+        },
+        "distinct_codes": 2862,
+        "bounded_price_rows": 2862
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "daily_microstructure",
+      "api": "daily",
+      "params": {
+        "trade_date": "20250616"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "ts_code",
+        "trade_date",
+        "open",
+        "high",
+        "low",
+        "close",
+        "pre_close",
+        "change",
+        "pct_chg",
+        "vol",
+        "amount"
+      ],
+      "rows": 5400,
+      "duration_ms": 6312.0,
+      "sample": {
+        "date_span": {
+          "field": "trade_date",
+          "first": "2025-06-16",
+          "last": "2025-06-16",
+          "rows_by_year": {
+            "2016": 0,
+            "2020": 0,
+            "2025": 5400
+          }
+        },
+        "distinct_codes": 5400
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "daily_microstructure",
+      "api": "adj_factor",
+      "params": {
+        "trade_date": "20250616"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "ts_code",
+        "trade_date",
+        "adj_factor"
+      ],
+      "rows": 5418,
+      "duration_ms": 3891.0,
+      "sample": {
+        "date_span": {
+          "field": "trade_date",
+          "first": "2025-06-16",
+          "last": "2025-06-16",
+          "rows_by_year": {
+            "2016": 0,
+            "2020": 0,
+            "2025": 5418
+          }
+        },
+        "distinct_codes": 5418
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "daily_microstructure",
+      "api": "daily_basic",
+      "params": {
+        "trade_date": "20250616"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "ts_code",
+        "trade_date",
+        "close",
+        "turnover_rate",
+        "turnover_rate_f",
+        "volume_ratio",
+        "pe",
+        "pe_ttm",
+        "pb",
+        "ps",
+        "ps_ttm",
+        "dv_ratio",
+        "dv_ttm",
+        "total_share",
+        "float_share",
+        "free_share",
+        "total_mv",
+        "circ_mv"
+      ],
+      "rows": 5400,
+      "duration_ms": 11204.0,
+      "sample": {
+        "date_span": {
+          "field": "trade_date",
+          "first": "2025-06-16",
+          "last": "2025-06-16",
+          "rows_by_year": {
+            "2016": 0,
+            "2020": 0,
+            "2025": 5400
+          }
+        },
+        "distinct_codes": 5400,
+        "turnover_rate_f_present": true
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "daily_microstructure",
+      "api": "stk_limit",
+      "params": {
+        "trade_date": "20250616"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "trade_date",
+        "ts_code",
+        "up_limit",
+        "down_limit"
+      ],
+      "rows": 5500,
+      "duration_ms": 844.0,
+      "sample": {
+        "date_span": {
+          "field": "trade_date",
+          "first": "2025-06-16",
+          "last": "2025-06-16",
+          "rows_by_year": {
+            "2016": 0,
+            "2020": 0,
+            "2025": 5500
+          }
+        },
+        "distinct_codes": 5500,
+        "bounded_price_rows": 5500
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "events",
+      "api": "forecast_vip",
+      "params": {
+        "period": "20250331"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "ts_code",
+        "ann_date",
+        "end_date",
+        "type",
+        "p_change_min",
+        "p_change_max",
+        "net_profit_min",
+        "net_profit_max",
+        "last_parent_net",
+        "first_ann_date",
+        "summary",
+        "change_reason",
+        "update_flag"
+      ],
+      "rows": 261,
+      "duration_ms": 2968.0,
+      "sample": {
+        "bulk_requested": true,
+        "distinct_codes": 261,
+        "date_spans": [
+          {
+            "field": "ann_date",
+            "first": "2025-02-12",
+            "last": "2025-05-07",
+            "rows_by_year": {
+              "2016": 0,
+              "2020": 0,
+              "2025": 261
+            }
+          },
+          {
+            "field": "end_date",
+            "first": "2025-03-31",
+            "last": "2025-03-31",
+            "rows_by_year": {
+              "2016": 0,
+              "2020": 0,
+              "2025": 261
+            }
+          }
+        ],
+        "clock_fields": {
+          "ann_date": {
+            "non_null_values": 261,
+            "time_values": 0
+          },
+          "first_ann_date": {
+            "non_null_values": 261,
+            "time_values": 0
+          }
+        },
+        "minute_evidence": "date_only_observed"
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "events",
+      "api": "forecast_vip",
+      "params": {
+        "ts_code": "600000.SH",
+        "start_date": "20160101",
+        "end_date": "20251231"
+      },
+      "requested_fields": [],
+      "status": "empty",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [],
+      "rows": 0,
+      "duration_ms": 266.0,
+      "sample": {
+        "bulk_requested": false,
+        "distinct_codes": 0,
+        "date_spans": [],
+        "clock_fields": {},
+        "minute_evidence": "unobserved"
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "events",
+      "api": "express_vip",
+      "params": {
+        "period": "20250331"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "ts_code",
+        "ann_date",
+        "end_date",
+        "revenue",
+        "operate_profit",
+        "total_profit",
+        "n_income",
+        "total_assets",
+        "total_hldr_eqy_exc_min_int",
+        "diluted_eps",
+        "diluted_roe",
+        "yoy_net_profit",
+        "bps",
+        "open_net_assets",
+        "open_bps",
+        "perf_summary",
+        "update_flag"
+      ],
+      "rows": 16,
+      "duration_ms": 1109.0,
+      "sample": {
+        "bulk_requested": true,
+        "distinct_codes": 16,
+        "date_spans": [
+          {
+            "field": "ann_date",
+            "first": "2025-04-08",
+            "last": "2025-05-08",
+            "rows_by_year": {
+              "2016": 0,
+              "2020": 0,
+              "2025": 16
+            }
+          },
+          {
+            "field": "end_date",
+            "first": "2025-03-31",
+            "last": "2025-03-31",
+            "rows_by_year": {
+              "2016": 0,
+              "2020": 0,
+              "2025": 16
+            }
+          }
+        ],
+        "clock_fields": {
+          "ann_date": {
+            "non_null_values": 16,
+            "time_values": 0
+          }
+        },
+        "minute_evidence": "date_only_observed"
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "events",
+      "api": "express_vip",
+      "params": {
+        "ts_code": "600000.SH",
+        "start_date": "20160101",
+        "end_date": "20251231"
+      },
+      "requested_fields": [],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "ts_code",
+        "ann_date",
+        "end_date",
+        "revenue",
+        "operate_profit",
+        "total_profit",
+        "n_income",
+        "total_assets",
+        "total_hldr_eqy_exc_min_int",
+        "diluted_eps",
+        "diluted_roe",
+        "yoy_net_profit",
+        "bps",
+        "open_net_assets",
+        "open_bps",
+        "perf_summary",
+        "update_flag"
+      ],
+      "rows": 15,
+      "duration_ms": 360.0,
+      "sample": {
+        "bulk_requested": false,
+        "distinct_codes": 1,
+        "date_spans": [
+          {
+            "field": "ann_date",
+            "first": "2016-01-05",
+            "last": "2026-01-14",
+            "rows_by_year": {
+              "2016": 1,
+              "2020": 1,
+              "2025": 2
+            }
+          },
+          {
+            "field": "end_date",
+            "first": "2015-12-31",
+            "last": "2025-12-31",
+            "rows_by_year": {
+              "2016": 1,
+              "2020": 1,
+              "2025": 2
+            }
+          }
+        ],
+        "clock_fields": {
+          "ann_date": {
+            "non_null_values": 15,
+            "time_values": 0
+          }
+        },
+        "minute_evidence": "date_only_observed"
+      },
+      "documented_row_cap": null,
+      "provider_has_more": false,
+      "truncation_risk": "unknown_cap"
+    },
+    {
+      "group": "events",
+      "api": "disclosure_date",
+      "params": {
+        "ts_code": "600000.SH"
+      },
+      "requested_fields": [
+        "ts_code",
+        "ann_date",
+        "end_date",
+        "pre_date",
+        "actual_date",
+        "modify_date"
+      ],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "ts_code",
+        "ann_date",
+        "end_date",
+        "pre_date",
+        "actual_date",
+        "modify_date"
+      ],
+      "rows": 104,
+      "duration_ms": 468.0,
+      "sample": {
+        "bulk_requested": false,
+        "distinct_codes": 1,
+        "date_spans": [
+          {
+            "field": "ann_date",
+            "first": "2001-09-30",
+            "last": "2026-09-24",
+            "rows_by_year": {
+              "2016": 4,
+              "2020": 4,
+              "2025": 4
+            }
+          },
+          {
+            "field": "actual_date",
+            "first": "2000-07-28",
+            "last": "2026-10-31",
+            "rows_by_year": {
+              "2016": 4,
+              "2020": 4,
+              "2025": 4
+            }
+          },
+          {
+            "field": "pre_date",
+            "first": "2003-04-02",
+            "last": "2026-10-31",
+            "rows_by_year": {
+              "2016": 4,
+              "2020": 4,
+              "2025": 4
+            }
+          },
+          {
+            "field": "end_date",
+            "first": "2000-06-30",
+            "last": "2026-09-30",
+            "rows_by_year": {
+              "2016": 4,
+              "2020": 4,
+              "2025": 4
+            }
+          }
+        ],
+        "clock_fields": {
+          "actual_date": {
+            "non_null_values": 104,
+            "time_values": 0
+          },
+          "ann_date": {
+            "non_null_values": 84,
+            "time_values": 0
+          },
+          "modify_date": {
+            "non_null_values": 1,
+            "time_values": 0
+          },
+          "pre_date": {
+            "non_null_values": 96,
+            "time_values": 0
+          }
+        },
+        "minute_evidence": "date_only_observed"
+      },
+      "documented_row_cap": 6000,
+      "provider_has_more": false,
+      "truncation_risk": "below_cap_not_proof"
+    },
+    {
+      "group": "events",
+      "api": "report_rc",
+      "params": {
+        "ts_code": "600000.SH",
+        "start_date": "20160101",
+        "end_date": "20251231"
+      },
+      "requested_fields": [
+        "ts_code",
+        "report_date",
+        "quarter",
+        "np",
+        "eps",
+        "create_time"
+      ],
+      "status": "ok",
+      "permission": "response_accepted",
+      "http_status": 200,
+      "provider_status": 0,
+      "fields": [
+        "ts_code",
+        "report_date",
+        "quarter",
+        "np",
+        "eps",
+        "create_time"
+      ],
+      "rows": 1053,
+      "duration_ms": 969.0,
+      "sample": {
+        "bulk_requested": false,
+        "distinct_codes": 1,
+        "date_spans": [
+          {
+            "field": "report_date",
+            "first": "2016-01-04",
+            "last": "2025-12-22",
+            "rows_by_year": {
+              "2016": 97,
+              "2020": 111,
+              "2025": 187
+            }
+          }
+        ],
+        "clock_fields": {
+          "create_time": {
+            "non_null_values": 1053,
+            "time_values": 1053
+          },
+          "report_date": {
+            "non_null_values": 1053,
+            "time_values": 0
+          }
+        },
+        "minute_evidence": "provider_time_values_observed_exchange_unverified",
+        "np_field_present": true,
+        "non_null_np": 1032,
+        "eps_field_present": true,
+        "non_null_eps": 1036,
+        "np_parent_profit_basis": "unverified"
+      },
+      "documented_row_cap": 3000,
+      "provider_has_more": false,
+      "truncation_risk": "below_cap_not_proof"
+    },
+    {
+      "group": "minutes",
+      "api": "stk_mins",
+      "params": {
+        "ts_code": "000009.SZ",
+        "freq": "5min",
+        "start_date": "2020-06-15 09:00:00",
+        "end_date": "2020-06-17 15:05:00"
+      },
+      "requested_fields": [],
+      "status": "permission_denied",
+      "permission": "denied",
+      "http_status": 200,
+      "provider_status": 403,
+      "fields": [],
+      "rows": 0,
+      "duration_ms": 328.0,
+      "sample": {
+        "date_span": {
+          "field": "",
+          "first": null,
+          "last": null,
+          "rows_by_year": {
+            "2016": 0,
+            "2020": 0,
+            "2025": 0
+          }
+        },
+        "clock_field": null,
+        "first_bar_timestamp_by_date": {},
+        "bars_by_date": {},
+        "price_basis_evidence": "unverified_no_complete_daily_overlap",
+        "index_sample": "000905.SH",
+        "membership_in_sampled_month": true
+      }
+    },
+    {
+      "group": "minutes",
+      "api": "stk_mins",
+      "params": {
+        "ts_code": "000009.SZ",
+        "freq": "5min",
+        "start_date": "2025-06-16 09:00:00",
+        "end_date": "2025-06-18 15:05:00"
+      },
+      "requested_fields": [],
+      "status": "permission_denied",
+      "permission": "denied",
+      "http_status": 200,
+      "provider_status": 403,
+      "fields": [],
+      "rows": 0,
+      "duration_ms": 828.0,
+      "sample": {
+        "date_span": {
+          "field": "",
+          "first": null,
+          "last": null,
+          "rows_by_year": {
+            "2016": 0,
+            "2020": 0,
+            "2025": 0
+          }
+        },
+        "clock_field": null,
+        "first_bar_timestamp_by_date": {},
+        "bars_by_date": {},
+        "price_basis_evidence": "unverified_no_complete_daily_overlap",
+        "index_sample": "000905.SH",
+        "membership_in_sampled_month": true
+      }
+    },
+    {
+      "group": "minutes",
+      "api": "stk_mins",
+      "params": {
+        "ts_code": "000009.SZ",
+        "freq": "15min",
+        "start_date": "2025-06-16 09:00:00",
+        "end_date": "2025-06-18 15:05:00"
+      },
+      "requested_fields": [],
+      "status": "permission_denied",
+      "permission": "denied",
+      "http_status": 200,
+      "provider_status": 403,
+      "fields": [],
+      "rows": 0,
+      "duration_ms": 375.0,
+      "sample": {
+        "date_span": {
+          "field": "",
+          "first": null,
+          "last": null,
+          "rows_by_year": {
+            "2016": 0,
+            "2020": 0,
+            "2025": 0
+          }
+        },
+        "clock_field": null,
+        "first_bar_timestamp_by_date": {},
+        "bars_by_date": {},
+        "price_basis_evidence": "unverified_no_complete_daily_overlap",
+        "index_sample": "000905.SH",
+        "membership_in_sampled_month": true
+      }
+    },
+    {
+      "group": "minutes",
+      "api": "stk_mins",
+      "params": {
+        "ts_code": "000019.SZ",
+        "freq": "5min",
+        "start_date": "2020-06-15 09:00:00",
+        "end_date": "2020-06-17 15:05:00"
+      },
+      "requested_fields": [],
+      "status": "permission_denied",
+      "permission": "denied",
+      "http_status": 200,
+      "provider_status": 403,
+      "fields": [],
+      "rows": 0,
+      "duration_ms": 375.0,
+      "sample": {
+        "date_span": {
+          "field": "",
+          "first": null,
+          "last": null,
+          "rows_by_year": {
+            "2016": 0,
+            "2020": 0,
+            "2025": 0
+          }
+        },
+        "clock_field": null,
+        "first_bar_timestamp_by_date": {},
+        "bars_by_date": {},
+        "price_basis_evidence": "unverified_no_complete_daily_overlap",
+        "index_sample": "000852.SH",
+        "membership_in_sampled_month": true
+      }
+    },
+    {
+      "group": "minutes",
+      "api": "stk_mins",
+      "params": {
+        "ts_code": "000019.SZ",
+        "freq": "5min",
+        "start_date": "2025-06-16 09:00:00",
+        "end_date": "2025-06-18 15:05:00"
+      },
+      "requested_fields": [],
+      "status": "permission_denied",
+      "permission": "denied",
+      "http_status": 200,
+      "provider_status": 403,
+      "fields": [],
+      "rows": 0,
+      "duration_ms": 984.0,
+      "sample": {
+        "date_span": {
+          "field": "",
+          "first": null,
+          "last": null,
+          "rows_by_year": {
+            "2016": 0,
+            "2020": 0,
+            "2025": 0
+          }
+        },
+        "clock_field": null,
+        "first_bar_timestamp_by_date": {},
+        "bars_by_date": {},
+        "price_basis_evidence": "unverified_no_complete_daily_overlap",
+        "index_sample": "000852.SH",
+        "membership_in_sampled_month": true
+      }
+    },
+    {
+      "group": "minutes",
+      "api": "stk_mins",
+      "params": {
+        "ts_code": "000019.SZ",
+        "freq": "15min",
+        "start_date": "2025-06-16 09:00:00",
+        "end_date": "2025-06-18 15:05:00"
+      },
+      "requested_fields": [],
+      "status": "permission_denied",
+      "permission": "denied",
+      "http_status": 200,
+      "provider_status": 403,
+      "fields": [],
+      "rows": 0,
+      "duration_ms": 1297.0,
+      "sample": {
+        "date_span": {
+          "field": "",
+          "first": null,
+          "last": null,
+          "rows_by_year": {
+            "2016": 0,
+            "2020": 0,
+            "2025": 0
+          }
+        },
+        "clock_field": null,
+        "first_bar_timestamp_by_date": {},
+        "bars_by_date": {},
+        "price_basis_evidence": "unverified_no_complete_daily_overlap",
+        "index_sample": "000852.SH",
+        "membership_in_sampled_month": true
+      }
+    }
+  ]
 }

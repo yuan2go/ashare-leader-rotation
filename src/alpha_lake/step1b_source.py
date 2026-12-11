@@ -131,8 +131,8 @@ class Receipt:
     def usable(self) -> bool:
         return self.status in {"ok", "empty"} and not self.truncated
 
-    def rows(self, *required: str) -> Iterable[dict]:
-        if not self.usable:
+    def rows(self, *required: str, allow_truncated: bool = False) -> Iterable[dict]:
+        if not self.usable and not (allow_truncated and self.status == "ok" and self.truncated):
             raise EvidenceError("Chunk denied or possibly truncated")
         if self.items and not set(required).issubset(self.fields):
             raise EvidenceError("Vendor response is missing required fields")
@@ -215,8 +215,39 @@ class Archive:
         return self.get(item)
 
 
+def paged_chunks(archive: Archive, root: Chunk) -> tuple[list[Chunk], list[Receipt] | None]:
+    """Follow offset windows only after a cap, and reject overlapping or ignored pages."""
+    parts, receipts = [root], []
+    receipt = archive.get(root)
+    if receipt is None or receipt.status == "permission_denied":
+        return parts, None
+    if not receipt.truncated:
+        return parts, [receipt]
+    width = CAPS.get(root.api, len(receipt.items))
+    seen = set()
+    offset = 0
+    while receipt is not None and receipt.status != "permission_denied":
+        if receipts and receipt.items and receipt.fields != receipts[0].fields:
+            raise EvidenceError(f"{root.api} pagination fields changed")
+        keys = {digest(row) for row in receipt.items}
+        if seen & keys:
+            raise EvidenceError(f"{root.api} pagination returned overlapping rows")
+        seen.update(keys)
+        receipts.append(receipt)
+        if not receipt.truncated:
+            return parts, receipts
+        if not receipt.items or width < 1:
+            raise EvidenceError(f"{root.api} signalled truncation without rows")
+        offset += len(receipt.items)
+        parts.append(chunk(root.api, **dict(root.args), limit=str(width), offset=str(offset)))
+        receipt = archive.get(parts[-1])
+    return parts, None
+
+
 def fetch_chunks(
     archive: Archive, plan: Callable[[], Iterable[Chunk]], settings: Settings, budget: int, *, session=None,
+    before_request: Callable[[], None] | None = None, stop_on_transport_error: bool = False,
+    progress: Callable[[Chunk, str], None] | None = None,
 ) -> dict:
     """Visit distinct missing chunks only, with the Step 1A hard HTTP ceiling."""
     if not 1 <= budget <= MAX_REQUESTS:
@@ -234,6 +265,8 @@ def fetch_chunks(
                 if item.key in attempted or archive.get(item) is not None:
                     continue
                 attempted.add(item.key)
+                if before_request:
+                    before_request()
                 result = probe.call("step1b", item.api, dict(item.args), item.fields)
                 if result.record["status"] in {"ok", "empty", "permission_denied"}:
                     try:
@@ -241,6 +274,10 @@ def fetch_chunks(
                                      provider_has_more=result.record.get("provider_has_more", False))
                     except (EvidenceError, OSError, ValueError):
                         probe.stop_reason = "raw_archive_rejected"
+                elif stop_on_transport_error and not probe.stop_reason:
+                    probe.stop_reason = result.record["status"]
+                if progress:
+                    progress(item, result.record["status"])
             if previous_count == probe.request_count:
                 break
     finally:
