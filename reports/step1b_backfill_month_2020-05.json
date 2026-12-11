@@ -1,0 +1,1407 @@
+{
+  "status": "accepted",
+  "first": "2020-05-01",
+  "last": "2020-05-31",
+  "calendar_sessions": 18,
+  "verified_dual_index_sessions": 18,
+  "membership_tier": "monthly_lagged_proxy",
+  "market_coverage": {
+    "sh_sz_daily_rows": 68596,
+    "sh_sz_matched_boards": 68567,
+    "sh_sz_verified_unbounded_rows": 29,
+    "sh_sz_ipo_unbounded_rows": 29,
+    "daily_bj_excluded": 1228,
+    "duplicate_daily_codes_excluded": 18
+  },
+  "sh_sz_board_match_rate": 1.0,
+  "instrument_intake": {
+    "instruments_bj_excluded": 364,
+    "instruments_temporary_codes_excluded": 1,
+    "historical_alias_instruments": 3,
+    "verified_non_equity_name_rows": [
+      {
+        "ts_code": "X19363.SH",
+        "name": "万联证券",
+        "raw_sha256": "c432f54745b7ae1b7382219e8cac78a88fe408cbc5c6b7cf870a33b8668dc61b",
+        "response_sha256": "391ca18206e40fc9b65b5c528ea8efbc38542bc39180eab011e4df70867b784b",
+        "source_ref": "https://static.cninfo.com.cn/finalpage/2020-09-11/1208423964.PDF#page=22"
+      }
+    ]
+  },
+  "membership_gaps": [],
+  "candidate_constituent_snapshots": [
+    {
+      "index_code": "000852.SH",
+      "snapshot_date": "2020-04-30",
+      "members": 1000,
+      "weight_sum": 99.976,
+      "snapshot_sha256": "9d407b78a7223731437a7e2d195e1058db07371b627870bc7dfb3a2adc4a2586",
+      "pre_opening_bse_labels": 0,
+      "complete_candidate": true
+    },
+    {
+      "index_code": "000852.SH",
+      "snapshot_date": "2020-05-29",
+      "members": 1000,
+      "weight_sum": 99.987,
+      "snapshot_sha256": "90e024b49089f04592251dd5240a6e1bae6403f623137a7c09edb2c42a96ea00",
+      "pre_opening_bse_labels": 0,
+      "complete_candidate": true
+    },
+    {
+      "index_code": "000905.SH",
+      "snapshot_date": "2020-04-30",
+      "members": 500,
+      "weight_sum": 100.01,
+      "snapshot_sha256": "40d2ecbb7c370deef356694e9efeb22dfd6e3b772cd32ebb4cec5c2fc25145c1",
+      "pre_opening_bse_labels": 0,
+      "complete_candidate": true
+    },
+    {
+      "index_code": "000905.SH",
+      "snapshot_date": "2020-05-29",
+      "members": 500,
+      "weight_sum": 100.003,
+      "snapshot_sha256": "b711ed3ffaa860ed4fb224f3850e48d276266cd1accef4b56c0fa17516edcc1e",
+      "pre_opening_bse_labels": 0,
+      "complete_candidate": true
+    }
+  ],
+  "blocking_issues": {},
+  "session_issues": [
+    {
+      "date": "2020-05-06",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3798,
+        "sh_sz_matched_boards": 3796,
+        "sh_sz_verified_unbounded_rows": 2,
+        "sh_sz_ipo_unbounded_rows": 2
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-06",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "7a0e90201bd6ac6e9e7da4ed56de8d6b760b77b5e52c410e4fb36a22f7f5e3d8",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 82,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 13
+      },
+      "incomplete_market_feeds": [],
+      "observed_intraday_halts": [
+        {
+          "trade_date": "2020-05-06",
+          "ts_code": "688365.SH",
+          "resolution": "retain_observed_daily_bar_intraday_halt",
+          "suspend_timing": "14:26-14:36",
+          "suspended_at_open": false,
+          "daily_sha256": "14b77f6154e12317ad3228aba06d509a81484dd8d6849ec9ff6f2c90a8b75732",
+          "suspension_sha256": "8a0ac180d93b74eb38b20be835341e5c792cbf650bb5d28313ddd0f5f06842c4"
+        },
+        {
+          "trade_date": "2020-05-06",
+          "ts_code": "300830.SZ",
+          "resolution": "retain_observed_daily_bar_intraday_halt",
+          "suspend_timing": "09:30-10:00",
+          "suspended_at_open": true,
+          "daily_sha256": "327820090fe142f277869fb3de67f1fdb670604baa72dff16e89cb39795334c2",
+          "suspension_sha256": "30280f3114cf9b5e7943ea43f98ae9d1826bfc85f1ee52c2050f37ec8440f93a"
+        }
+      ],
+      "ipo_unbounded_sessions": [
+        {
+          "trade_date": "2020-05-06",
+          "ts_code": "688318.SH",
+          "list_date": "2020-04-27",
+          "listing_session": 5,
+          "daily_sha256": "fa946d976f6cbbf22366bd3da7b3b7ff7dd91e6cee57624d6a8e1f76f696b1cf",
+          "limit_sha256": "59ec6a9edca4cd72b4cbd75108e2728d1c6d6213bdda00e8f7a772c00cd3f5c6",
+          "suspended_at_open": true
+        },
+        {
+          "trade_date": "2020-05-06",
+          "ts_code": "688365.SH",
+          "list_date": "2020-04-29",
+          "listing_session": 3,
+          "daily_sha256": "14b77f6154e12317ad3228aba06d509a81484dd8d6849ec9ff6f2c90a8b75732",
+          "limit_sha256": "b2df316f2286fffe622ec42f9a0c066b9ada3b4dd18a82f5f33fbdee5bc3a42e",
+          "suspended_at_open": true
+        }
+      ]
+    },
+    {
+      "date": "2020-05-07",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3804,
+        "sh_sz_matched_boards": 3803,
+        "sh_sz_verified_unbounded_rows": 1,
+        "sh_sz_ipo_unbounded_rows": 1
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-07",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "f8e76e80239ad7ba647f9bcf5f819ffa2c242dbf75c717082195475df3cf9d0e",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 69,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 14
+      },
+      "incomplete_market_feeds": [],
+      "observed_intraday_halts": [
+        {
+          "trade_date": "2020-05-07",
+          "ts_code": "300831.SZ",
+          "resolution": "retain_observed_daily_bar_intraday_halt",
+          "suspend_timing": "09:30-10:00",
+          "suspended_at_open": true,
+          "daily_sha256": "c160df53ef94709b507598823aa2dc4c7984860aa103876df81aaec21e1069fc",
+          "suspension_sha256": "08e35e6f901a93f19a1f12be92a1c3b923a1f554b02d82f3a42c20e84bd81473"
+        }
+      ],
+      "ipo_unbounded_sessions": [
+        {
+          "trade_date": "2020-05-07",
+          "ts_code": "688365.SH",
+          "list_date": "2020-04-29",
+          "listing_session": 4,
+          "daily_sha256": "b1f87921ece377a23677685dc2b5454269c46c81041b1ba77ad3bd658fd8ca62",
+          "limit_sha256": "3f2f63263c789acf3b357eff18fd64e63c74b45aef072df818182ba91fb60e19",
+          "suspended_at_open": true
+        }
+      ]
+    },
+    {
+      "date": "2020-05-08",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3806,
+        "sh_sz_matched_boards": 3804,
+        "sh_sz_verified_unbounded_rows": 2,
+        "sh_sz_ipo_unbounded_rows": 2
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-08",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "3e73621c35d9c8708f56d7700fb0b13cfc19b821945f38807f25335f1d27ab3f",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 83,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 15
+      },
+      "incomplete_market_feeds": [],
+      "ipo_unbounded_sessions": [
+        {
+          "trade_date": "2020-05-08",
+          "ts_code": "688365.SH",
+          "list_date": "2020-04-29",
+          "listing_session": 5,
+          "daily_sha256": "518665e72d3e4065ee7c4b978909eaa3d1a51b9e8dad7307c6696bfe657df696",
+          "limit_sha256": "7ab8829944535d7d28551dffd2d7f2752d11eaee72ad80c9d1253c58b10c51e1",
+          "suspended_at_open": true
+        },
+        {
+          "trade_date": "2020-05-08",
+          "ts_code": "688466.SH",
+          "list_date": "2020-05-08",
+          "listing_session": 1,
+          "daily_sha256": "2e738fdc0d1adf9ff935e3fd7a583bc5f366ba681beabff0d5a50e1e5f099c36",
+          "limit_sha256": "9bea12155e16f789417e373f6480c2f0cce4344f501e18b449fe39f12de3e028",
+          "suspended_at_open": true
+        }
+      ]
+    },
+    {
+      "date": "2020-05-11",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3807,
+        "sh_sz_matched_boards": 3805,
+        "sh_sz_verified_unbounded_rows": 2,
+        "sh_sz_ipo_unbounded_rows": 2
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-11",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "f989dff5e4caaebf831a59fef1159650c68a5f2194d93e0ec34d0252c9e90d60",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 82,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 20
+      },
+      "incomplete_market_feeds": [],
+      "ipo_unbounded_sessions": [
+        {
+          "trade_date": "2020-05-11",
+          "ts_code": "688466.SH",
+          "list_date": "2020-05-08",
+          "listing_session": 2,
+          "daily_sha256": "a910c4abd0773b674da1d8d04d42d9888e81519457d87d77d94f17be147448b5",
+          "limit_sha256": "fe84026311449f0016f240166ab73e69f0fa698bf3d785f2681c0f3ec36c0770",
+          "suspended_at_open": true
+        },
+        {
+          "trade_date": "2020-05-11",
+          "ts_code": "688588.SH",
+          "list_date": "2020-05-11",
+          "listing_session": 1,
+          "daily_sha256": "4b9a62a39ccd610e7894f68df5a7c79898d73ec52734f0b1a02e61f7482f15cf",
+          "limit_sha256": "94ce28dec45e87480890014c8aa173cb85dac786b389c95e1415263e8125a235",
+          "suspended_at_open": true
+        }
+      ]
+    },
+    {
+      "date": "2020-05-12",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3807,
+        "sh_sz_matched_boards": 3805,
+        "sh_sz_verified_unbounded_rows": 2,
+        "sh_sz_ipo_unbounded_rows": 2
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-12",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "f2a54778b03e22ff661dd74255dc623994624037ee3f43295fdc9e0ae8754a00",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 72,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 19
+      },
+      "incomplete_market_feeds": [],
+      "observed_intraday_halts": [
+        {
+          "trade_date": "2020-05-12",
+          "ts_code": "300832.SZ",
+          "resolution": "retain_observed_daily_bar_intraday_halt",
+          "suspend_timing": "09:30-10:00",
+          "suspended_at_open": true,
+          "daily_sha256": "18cc4ed34ebc60a866127aeb9ff67fc5374f453c8497f146a9a7ce666adb7fe6",
+          "suspension_sha256": "ecd51e40b27a36272634f61dee200d7d433b5e9ca7017b1870b755404c5e5323"
+        }
+      ],
+      "ipo_unbounded_sessions": [
+        {
+          "trade_date": "2020-05-12",
+          "ts_code": "688466.SH",
+          "list_date": "2020-05-08",
+          "listing_session": 3,
+          "daily_sha256": "3676dc994f99b06cb855e10ed846dc029c54159b1c7f3978be1ea9e50b01a8a4",
+          "limit_sha256": "fd8c8e146bbe5b94bd30ce507bc0b0fd852eefed73cb96e7f655f61279463459",
+          "suspended_at_open": true
+        },
+        {
+          "trade_date": "2020-05-12",
+          "ts_code": "688588.SH",
+          "list_date": "2020-05-11",
+          "listing_session": 2,
+          "daily_sha256": "99faddbb872083529a71e89e357daa6ea3b50b4ffc01828ac8c86ae9fec59783",
+          "limit_sha256": "862a1b721887ecac0a2d8dc3bd1772a68d2ba12de59e4880c41cadb17a4592cc",
+          "suspended_at_open": true
+        }
+      ]
+    },
+    {
+      "date": "2020-05-13",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3810,
+        "sh_sz_matched_boards": 3808,
+        "sh_sz_verified_unbounded_rows": 2,
+        "sh_sz_ipo_unbounded_rows": 2
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-13",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "a99ae039319c1fbf47622bc043e44b110c5d43c3a41c3da084de503aebe7904a",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 74,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 24
+      },
+      "incomplete_market_feeds": [],
+      "ipo_unbounded_sessions": [
+        {
+          "trade_date": "2020-05-13",
+          "ts_code": "688466.SH",
+          "list_date": "2020-05-08",
+          "listing_session": 4,
+          "daily_sha256": "9975507cdd597c8300c89e119d9cd8fb48a7be4170cf18d79c1ee32b830bb6db",
+          "limit_sha256": "2332f1720d30c3132a10e58964e445b9048af303a41afc1017c73ddc07ee20a6",
+          "suspended_at_open": true
+        },
+        {
+          "trade_date": "2020-05-13",
+          "ts_code": "688588.SH",
+          "list_date": "2020-05-11",
+          "listing_session": 3,
+          "daily_sha256": "675b4efe07992cf0359afea5d23339eaa90ab379ac49f79680a74d130f661a71",
+          "limit_sha256": "20cdcc9db98f29a7e5cb4f0299b8f54bc82b60b11dcc8e031598b9c92f66fe22",
+          "suspended_at_open": true
+        }
+      ]
+    },
+    {
+      "date": "2020-05-14",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3812,
+        "sh_sz_matched_boards": 3810,
+        "sh_sz_verified_unbounded_rows": 2,
+        "sh_sz_ipo_unbounded_rows": 2
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-14",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "ce71c05980992d615eb237a3086c1f105a8cab81fc6ee70da63b945591c9c1a2",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 64,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 23
+      },
+      "incomplete_market_feeds": [],
+      "ipo_unbounded_sessions": [
+        {
+          "trade_date": "2020-05-14",
+          "ts_code": "688466.SH",
+          "list_date": "2020-05-08",
+          "listing_session": 5,
+          "daily_sha256": "4b4ef2ddda9275c04dd91df8429ba1c547d35bd53482ef713986698c64deda0a",
+          "limit_sha256": "d68be829f83cdf3d0899795b45af9bc26712226364190b75740a8fac2686fe71",
+          "suspended_at_open": true
+        },
+        {
+          "trade_date": "2020-05-14",
+          "ts_code": "688588.SH",
+          "list_date": "2020-05-11",
+          "listing_session": 4,
+          "daily_sha256": "881822cf556c807d2016ef79b550119da6d15605dc81125bf4121d579a793174",
+          "limit_sha256": "a553fb3c07e24faf1e7135dc016326481242d998890cd37e5625c370c84d8d81",
+          "suspended_at_open": true
+        }
+      ]
+    },
+    {
+      "date": "2020-05-15",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3813,
+        "sh_sz_matched_boards": 3812,
+        "sh_sz_verified_unbounded_rows": 1,
+        "sh_sz_ipo_unbounded_rows": 1
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-15",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "9504eae59a08c9ab8dd3f771fd510cc72fe8d3d4285ec0bdd79e045bf0199da7",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 76,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 24
+      },
+      "incomplete_market_feeds": [],
+      "ipo_unbounded_sessions": [
+        {
+          "trade_date": "2020-05-15",
+          "ts_code": "688588.SH",
+          "list_date": "2020-05-11",
+          "listing_session": 5,
+          "daily_sha256": "8e17fe3bcebea2a6715b5af851f06a22414478c3e60c3fb4e54d14f62e9f4f66",
+          "limit_sha256": "78b5be4dc091457cae89a76cb7ae6bcf5e6677ec50f919704b7d16fa9e74b0ec",
+          "suspended_at_open": true
+        }
+      ]
+    },
+    {
+      "date": "2020-05-18",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3812,
+        "sh_sz_matched_boards": 3810,
+        "sh_sz_verified_unbounded_rows": 2,
+        "sh_sz_ipo_unbounded_rows": 2
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-18",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "dc5e8a15d7d15d66735cbe803a752a1be75ee7e764f0df2c74ed2fa4d57cdd83",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 67,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 25
+      },
+      "incomplete_market_feeds": [],
+      "observed_intraday_halts": [
+        {
+          "trade_date": "2020-05-18",
+          "ts_code": "002988.SZ",
+          "resolution": "retain_observed_daily_bar_intraday_halt",
+          "suspend_timing": "09:30-10:00",
+          "suspended_at_open": true,
+          "daily_sha256": "bf3a1dbe7243f7489c3c89c739ffa44ba7e66f3dc90bcfc9eadeff765f76fc19",
+          "suspension_sha256": "bc998009a85aad54430d928dcb71b2c2f6cfd8358d1b1d77c2a85b88eb90f9a7"
+        }
+      ],
+      "ipo_unbounded_sessions": [
+        {
+          "trade_date": "2020-05-18",
+          "ts_code": "688566.SH",
+          "list_date": "2020-05-18",
+          "listing_session": 1,
+          "daily_sha256": "04a0044b3fc3f0b9786522877d2498dc9bc998eccab08845f6ff4587c32ee13e",
+          "limit_sha256": "cf4bf3ff3b45c0dbc3588ebf5cc17337f87431c17c8a42508ce2671e14cfc93b",
+          "suspended_at_open": true
+        },
+        {
+          "trade_date": "2020-05-18",
+          "ts_code": "688598.SH",
+          "list_date": "2020-05-18",
+          "listing_session": 1,
+          "daily_sha256": "5372e9274dcb881c8da5f728ed824a5fc14e2de3bde0a4be0f75e9688a99c7b8",
+          "limit_sha256": "20e731b0eb61f041bb88654dac94122d98fefaca28f12192ca0aee5dc404fb8e",
+          "suspended_at_open": true
+        }
+      ]
+    },
+    {
+      "date": "2020-05-19",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3811,
+        "sh_sz_matched_boards": 3809,
+        "sh_sz_verified_unbounded_rows": 2,
+        "sh_sz_ipo_unbounded_rows": 2
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-19",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "e53be0d6c1b4b45f16de0db6563eb21e06dae6c0b9d01fe27f5509e7c45972de",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 67,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 26
+      },
+      "incomplete_market_feeds": [],
+      "observed_intraday_halts": [
+        {
+          "trade_date": "2020-05-19",
+          "ts_code": "601778.SH",
+          "resolution": "retain_observed_daily_bar_intraday_halt",
+          "suspend_timing": "09:30-10:00",
+          "suspended_at_open": true,
+          "daily_sha256": "b47401508c6593321701d52dfd8d4c6f93997a8fb2265116b8601db3fa98c5b7",
+          "suspension_sha256": "206eb34179d50aafb045cd7509decc9fcb4ff5b60d5c065f12fda6c4bde56bc1"
+        }
+      ],
+      "ipo_unbounded_sessions": [
+        {
+          "trade_date": "2020-05-19",
+          "ts_code": "688566.SH",
+          "list_date": "2020-05-18",
+          "listing_session": 2,
+          "daily_sha256": "83cba7bfedd0fd36ca52a4a17c115fddf2a42b40fbd1049c29cf9e3eacf4843a",
+          "limit_sha256": "9e360483ea563eb84193296e28ded2b65a06b1faa0c10895c0e2daf1bbb0f6f4",
+          "suspended_at_open": true
+        },
+        {
+          "trade_date": "2020-05-19",
+          "ts_code": "688598.SH",
+          "list_date": "2020-05-18",
+          "listing_session": 2,
+          "daily_sha256": "447b1020cbeb35cb42e81aa75e76def8502cdef82c2c6a4f8c47c72889dfaaf6",
+          "limit_sha256": "40779012970429a9cf3f0758ffb1bbce72e7c5f285e8038a22064421b4b94d3c",
+          "suspended_at_open": true
+        }
+      ]
+    },
+    {
+      "date": "2020-05-20",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3813,
+        "sh_sz_matched_boards": 3811,
+        "sh_sz_verified_unbounded_rows": 2,
+        "sh_sz_ipo_unbounded_rows": 2
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-20",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "02a9ac49cb509d4ffca1d1a483fa012a16c102fab307ee3df227c64829d51ece",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 65,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 25
+      },
+      "incomplete_market_feeds": [],
+      "observed_intraday_halts": [
+        {
+          "trade_date": "2020-05-20",
+          "ts_code": "300833.SZ",
+          "resolution": "retain_observed_daily_bar_intraday_halt",
+          "suspend_timing": "09:30-10:00",
+          "suspended_at_open": true,
+          "daily_sha256": "a36eb750ab213af0293c9c158901573ef46651713f29541dbd3da4a5385c0369",
+          "suspension_sha256": "42d8c5a6f64dbc35d8eafed575faeb13146b3870a31dfb09cd1df23fc77ef846"
+        }
+      ],
+      "ipo_unbounded_sessions": [
+        {
+          "trade_date": "2020-05-20",
+          "ts_code": "688566.SH",
+          "list_date": "2020-05-18",
+          "listing_session": 3,
+          "daily_sha256": "016490e0935ea8e393ebe4d631f8a938a45d0b28375f6d671a860e31791b7d74",
+          "limit_sha256": "35681e128db02c7f4e859edb5ba95dcefc8750bfca2cb7c0d000d09c3c3327e7",
+          "suspended_at_open": true
+        },
+        {
+          "trade_date": "2020-05-20",
+          "ts_code": "688598.SH",
+          "list_date": "2020-05-18",
+          "listing_session": 3,
+          "daily_sha256": "3db276020c79ed9337da0201c9d4a41266ad2f867f2b1a766a1d72618339555c",
+          "limit_sha256": "f3274daf85b390a38e115636e02d49c68e94a3f7fd75182e67da6d126b7455ff",
+          "suspended_at_open": true
+        }
+      ]
+    },
+    {
+      "date": "2020-05-21",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3814,
+        "sh_sz_matched_boards": 3811,
+        "sh_sz_verified_unbounded_rows": 3,
+        "sh_sz_ipo_unbounded_rows": 3
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-21",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "84e007118ee676bd2be6cd0ee57be20dbbc7a06e5bae4cd63055b85144c279bd",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 59,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 25
+      },
+      "incomplete_market_feeds": [],
+      "ipo_unbounded_sessions": [
+        {
+          "trade_date": "2020-05-21",
+          "ts_code": "688516.SH",
+          "list_date": "2020-05-21",
+          "listing_session": 1,
+          "daily_sha256": "3d766eca91aff8bfb54be99c00ca9bd2e407b141df3ea6698e70c080c0fbe17c",
+          "limit_sha256": "d323a05dc44dd3bd13d34f6782fecc9f2aae4bda22c2e0a0068db1cf1dee420b",
+          "suspended_at_open": true
+        },
+        {
+          "trade_date": "2020-05-21",
+          "ts_code": "688566.SH",
+          "list_date": "2020-05-18",
+          "listing_session": 4,
+          "daily_sha256": "093f9f154b47afde25330d2ebe50f9eca4ee7a4b1d1120ece79c95a806f56082",
+          "limit_sha256": "35668c0a0118d396063e0ca303810374bb7840f3d456d11d830ac66926fefe00",
+          "suspended_at_open": true
+        },
+        {
+          "trade_date": "2020-05-21",
+          "ts_code": "688598.SH",
+          "list_date": "2020-05-18",
+          "listing_session": 4,
+          "daily_sha256": "e020df57d0647aeed8d82c89571e9a9e5d5b4e89e1d25eb0e0881faba5908115",
+          "limit_sha256": "87a789b9c467d404a8e7d4526723f3776492d3bff4b4bfa14a4f8e85c7ecf01c",
+          "suspended_at_open": true
+        }
+      ]
+    },
+    {
+      "date": "2020-05-22",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3817,
+        "sh_sz_matched_boards": 3814,
+        "sh_sz_verified_unbounded_rows": 3,
+        "sh_sz_ipo_unbounded_rows": 3
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-22",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "8e4aad87c6e3d133461dad9d1d6d8ed42eac82c78a562841aaf7402d89288a4a",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 57,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 24
+      },
+      "incomplete_market_feeds": [],
+      "observed_intraday_halts": [
+        {
+          "trade_date": "2020-05-22",
+          "ts_code": "605001.SH",
+          "resolution": "retain_observed_daily_bar_intraday_halt",
+          "suspend_timing": "09:30-10:00",
+          "suspended_at_open": true,
+          "daily_sha256": "215ecff75126d490571f0324df1a5f6cbd2fc957d42a4fec7db5d51c7941b71a",
+          "suspension_sha256": "223ca295ada6109c15d0b8bd6b5d3131d61873e8775e761cf3c0d6cf98387e53"
+        }
+      ],
+      "ipo_unbounded_sessions": [
+        {
+          "trade_date": "2020-05-22",
+          "ts_code": "688516.SH",
+          "list_date": "2020-05-21",
+          "listing_session": 2,
+          "daily_sha256": "c08799f3ff5c72b7178ff58c82f3e15954712b66e268e7527409ac55991b6966",
+          "limit_sha256": "cde8d56ee491d244f46890d7fc350a6043608034bd3269d5ea3ccd40d244eb8d",
+          "suspended_at_open": true
+        },
+        {
+          "trade_date": "2020-05-22",
+          "ts_code": "688566.SH",
+          "list_date": "2020-05-18",
+          "listing_session": 5,
+          "daily_sha256": "c8cbab756f3d8c59b7804017ee56d573580bc9aae5a82210939506fc7c315507",
+          "limit_sha256": "1d37a965a125872d826eb5948a1402ff47748e9cdf584dbfc8fd4fb0891734cf",
+          "suspended_at_open": true
+        },
+        {
+          "trade_date": "2020-05-22",
+          "ts_code": "688598.SH",
+          "list_date": "2020-05-18",
+          "listing_session": 5,
+          "daily_sha256": "5d5923bfd14b8a7fcb9380f46a2fa0ab412e3cc9d848ffba33918b25cd16d09a",
+          "limit_sha256": "2355bd9f0d16e3b44bed100a2368e1e3f4ea6947a983260e59d48b622cb57cb1",
+          "suspended_at_open": true
+        }
+      ]
+    },
+    {
+      "date": "2020-05-25",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3817,
+        "sh_sz_matched_boards": 3816,
+        "sh_sz_verified_unbounded_rows": 1,
+        "sh_sz_ipo_unbounded_rows": 1
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-25",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "9768c273ba066301315d6e060dc35da38a96fefba687f9a4c92dfc373467f378",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 67,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 24
+      },
+      "incomplete_market_feeds": [],
+      "observed_intraday_halts": [
+        {
+          "trade_date": "2020-05-25",
+          "ts_code": "002990.SZ",
+          "resolution": "retain_observed_daily_bar_intraday_halt",
+          "suspend_timing": "09:30-10:00",
+          "suspended_at_open": true,
+          "daily_sha256": "62a7e6fcb448c97a706c5e8a688bc7d001b2a0acc196c53d5237c3a877950581",
+          "suspension_sha256": "ca6bc4a2e270e69096e69aee0f5cc1d1180da4886b92dccd0c56e5ae716d981c"
+        },
+        {
+          "trade_date": "2020-05-25",
+          "ts_code": "300835.SZ",
+          "resolution": "retain_observed_daily_bar_intraday_halt",
+          "suspend_timing": "09:30-10:00",
+          "suspended_at_open": true,
+          "daily_sha256": "77c14d38ed4208125d50d1ca91a2034a8b0abdd48b09c64cfaba2c111466798e",
+          "suspension_sha256": "185088c87958d6e90a11d2846f82e4fb0c8ab715407a1675dac87b7d8bc8bf30"
+        }
+      ],
+      "ipo_unbounded_sessions": [
+        {
+          "trade_date": "2020-05-25",
+          "ts_code": "688516.SH",
+          "list_date": "2020-05-21",
+          "listing_session": 3,
+          "daily_sha256": "a1d094e46f9e6ed937b60ee9197ce5147eb7de51e5c00ea5a11d30e748f9c254",
+          "limit_sha256": "5c59c8fc47fb226aee95c3462deb2e097aec79d8bbe06add42279d4965da0c2d",
+          "suspended_at_open": true
+        }
+      ]
+    },
+    {
+      "date": "2020-05-26",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3817,
+        "sh_sz_matched_boards": 3816,
+        "sh_sz_verified_unbounded_rows": 1,
+        "sh_sz_ipo_unbounded_rows": 1
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-26",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "977004a655c7141e1fdf899f877c7c8b9c0d03b0d78c92eb5262cb33b3cc732d",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 64,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 25
+      },
+      "incomplete_market_feeds": [],
+      "observed_intraday_halts": [
+        {
+          "trade_date": "2020-05-26",
+          "ts_code": "300426.SZ",
+          "resolution": "retain_observed_daily_bar_intraday_halt",
+          "suspend_timing": "13:00-15:00",
+          "suspended_at_open": false,
+          "daily_sha256": "bfd8d93c569fe4e85d16c4bef305cc12217a66737dd07edc46a05af37c350d68",
+          "suspension_sha256": "23d083d7bd08ae342680e069f1f365f5e69e6670bbf7db812c12fe1de3b7ec7b"
+        }
+      ],
+      "ipo_unbounded_sessions": [
+        {
+          "trade_date": "2020-05-26",
+          "ts_code": "688516.SH",
+          "list_date": "2020-05-21",
+          "listing_session": 4,
+          "daily_sha256": "3cffdc3f0b966b9a6200321fe347bb5d765a860cb02c42088509723f4edd5bba",
+          "limit_sha256": "be2bcc0560d8c718f7600f1baf21348b87442241a7c1f06b9a25f8e70407b553",
+          "suspended_at_open": true
+        }
+      ]
+    },
+    {
+      "date": "2020-05-27",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3811,
+        "sh_sz_matched_boards": 3810,
+        "sh_sz_verified_unbounded_rows": 1,
+        "sh_sz_ipo_unbounded_rows": 1
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-27",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "5f27b09eae86ce05a248c7df94bf40431b7124bd99b5febb35ef2d4481f46304",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 65,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 24
+      },
+      "incomplete_market_feeds": [],
+      "ipo_unbounded_sessions": [
+        {
+          "trade_date": "2020-05-27",
+          "ts_code": "688516.SH",
+          "list_date": "2020-05-21",
+          "listing_session": 5,
+          "daily_sha256": "410385c5eb631609988818c6ecbd054d5a3f64edce3fc23dda08649ce1811173",
+          "limit_sha256": "146d3d736d14f3e021bde3d2c3ab1ca46b24c727269b880b00588cac5ca4ef4e",
+          "suspended_at_open": true
+        }
+      ]
+    },
+    {
+      "date": "2020-05-28",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3814,
+        "sh_sz_matched_boards": 3814
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-28",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "24265e72365e597655b045c179ade52c483daee1570ddc5c65b4cc1bf2e8d47b",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 59,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 27
+      },
+      "incomplete_market_feeds": [],
+      "observed_intraday_halts": [
+        {
+          "trade_date": "2020-05-28",
+          "ts_code": "605168.SH",
+          "resolution": "retain_observed_daily_bar_intraday_halt",
+          "suspend_timing": "09:30-10:00",
+          "suspended_at_open": true,
+          "daily_sha256": "8be58cf7cb27010c3d4afa8145985fee33de7d1c3e0067c7e879b4f3c70025cf",
+          "suspension_sha256": "f89ee3d3949c367c93ff516d7da571a8c719f9c995a7fabafcaeb85b40d68210"
+        }
+      ]
+    },
+    {
+      "date": "2020-05-29",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3813,
+        "sh_sz_matched_boards": 3813
+      },
+      "code_changes": [
+        {
+          "trade_date": "2020-05-29",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "415d76d08c876f68ed77bca7a05d785aef9757c7602eaf5a4eb1e25f9bba9c3d",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 56,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 28
+      },
+      "incomplete_market_feeds": []
+    }
+  ],
+  "event_exclusions": {
+    "outside_universe_union": 82296,
+    "outside_sh_sz_event_venue": 4952,
+    "schedule_only": 3
+  },
+  "row_counts": {
+    "instruments_all": 5567,
+    "pit_index_members": 27000,
+    "raw_daily_bars": 69042,
+    "daily_basic": 72367,
+    "daily_stk_limit": 69042,
+    "pit_st_status": 69169,
+    "events_forecast": 68,
+    "events_express": 0,
+    "events_disclosure": 683,
+    "trading_sessions": 1238
+  },
+  "snapshot": "data/lake/step1b/2020-05-01-2020-05-31-e03da1888b0f2f47",
+  "snapshot_id": "9e8b0d2b496b215cb62368f9fab8295be956f2a39394b551ac464edc9dd886ce",
+  "mid_month_delisted_exclusions": [],
+  "mid_month_code_transitions": [],
+  "membership_conservation": [
+    {
+      "trade_date": "2020-05-06",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-06",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-07",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-07",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-08",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-08",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-11",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-11",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-12",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-12",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-13",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-13",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-14",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-14",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-15",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-15",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-18",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-18",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-19",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-19",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-20",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-20",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-21",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-21",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-22",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-22",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-25",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-25",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-26",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-26",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-27",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-27",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-28",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-28",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-29",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2020-05-29",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2020-04-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    }
+  ],
+  "duckdb_verification": {
+    "dual_index_sessions": 18,
+    "delisted_instruments": 340,
+    "sh_sz_active_bars": 68596,
+    "sh_sz_bounded_bars": 68567,
+    "duplicate_primary_keys": 0,
+    "manifest_verified": true,
+    "sh_sz_verified_unbounded_bars": 29,
+    "rule_universe_rows": 25912,
+    "rule_universe_sessions": 18
+  },
+  "unverified_code_change_candidates": 0
+}

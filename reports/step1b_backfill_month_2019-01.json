@@ -7,9 +7,10 @@
   "membership_tier": "monthly_lagged_proxy",
   "market_coverage": {
     "sh_sz_daily_rows": 78298,
-    "sh_sz_matched_boards": 78298,
+    "sh_sz_matched_boards": 78297,
     "daily_bj_excluded": 596,
-    "duplicate_daily_codes_excluded": 44
+    "duplicate_daily_codes_excluded": 44,
+    "sh_sz_verified_unbounded_rows": 1
   },
   "sh_sz_board_match_rate": 1.0,
   "instrument_intake": {
@@ -252,7 +253,8 @@
       "issues": {},
       "market_coverage": {
         "sh_sz_daily_rows": 3556,
-        "sh_sz_matched_boards": 3556
+        "sh_sz_matched_boards": 3555,
+        "sh_sz_verified_unbounded_rows": 1
       },
       "code_changes": [
         {
@@ -305,6 +307,17 @@
           "suspended_at_open": true,
           "daily_sha256": "4e609b71bbba512e5163d23a732e4831826151348c7d991913901b540790ecd9",
           "suspension_sha256": "857db53b27afe91a58bc95e51688832737b722aafc9570c3a622c7c3a29262bd"
+        }
+      ],
+      "verified_unbounded_sessions": [
+        {
+          "ts_code": "601975.SH",
+          "trade_date": "2019-01-08",
+          "daily_sha256": "5b889aaf4d8e27355142f8c841f994c7388fe7279b9e922a0fd0c9e69c20bee2",
+          "limit_sha256": "4ede5829d4ff46a21a4885e0c845d8fee4018731d536e708df8bdeb512a7e815",
+          "suspended_at_open": false,
+          "limit_notice": "https://edu.sse.com.cn/attention/c/4747935.shtml",
+          "opening_notice": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20190108_4706227.shtml"
         }
       ]
     },
@@ -1139,8 +1152,8 @@
     "events_disclosure": 2,
     "trading_sessions": 919
   },
-  "snapshot": "data/lake/step1b/2019-01-01-2019-01-31-11bb25e4a3b0859d",
-  "snapshot_id": "75fef1c7f0090e529c8a73277884c64a6ea1db556a76fca3dce47616007f5cd4",
+  "snapshot": "data/lake/step1b/2019-01-01-2019-01-31-cb9c2c335c80640f",
+  "snapshot_id": "f71ec2430c9b2dcb1bec8aec8c55a23713dac0dd0b13d18a9cfa8361333f1d86",
   "mid_month_delisted_exclusions": [
     {
       "index_code": "000905.SH",
@@ -1509,11 +1522,14 @@
     "dual_index_sessions": 22,
     "delisted_instruments": 340,
     "sh_sz_active_bars": 78298,
-    "sh_sz_bounded_bars": 78298,
+    "sh_sz_bounded_bars": 78297,
     "duplicate_primary_keys": 0,
     "manifest_verified": true,
+    "sh_sz_verified_unbounded_bars": 1,
     "rule_universe_rows": 32397,
     "rule_universe_sessions": 22
   },
-  "unverified_code_change_candidates": 0
+  "unverified_code_change_candidates": 0,
+  "revalidated_from_snapshot_id": "75fef1c7f0090e529c8a73277884c64a6ea1db556a76fca3dce47616007f5cd4",
+  "revalidation_market_http_requests": 0
 }

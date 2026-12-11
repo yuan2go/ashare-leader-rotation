@@ -6,7 +6,7 @@
 
 | 年份 | 交易日 | 验收月数 | 市场请求数 | 双边板价 | 已核验无板价 | 快报衍生同比 | 年度目录 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| 2019 | 244 | 12/12 | 1,507 | 884,521/884,521（100%，其中 34 条按交易所规则复原） | 346 | 874/900（97.11%） | `data/lake/step1b_catalogs/2019-8dfb99fdbc517abe` |
+| 2019 | 244 | 12/12 | 1,507 | 884,520/884,520（100%，其中 34 条按交易所规则复原） | 347 | 874/900（97.11%） | `data/lake/step1b_catalogs/2019-07a6fc3f59348b0f` |
 
 ## 逐项核验事件
 
@@ -14,6 +14,7 @@
 
 - `X19363.SH` 万联证券是非上市主体的名称参考记录。 [2019-01 月度审计](step1b_backfill_month_2019-01.json) [官方披露](https://static.cninfo.com.cn/finalpage/2020-09-11/1208423964.PDF#page=22)
 - 600270.SH 自 2019-01-02 从 000905.SH 剔除 22 个交易日。 [2019-01 月度审计](step1b_backfill_month_2019-01.json) [摘牌公告](https://www.sse.com.cn/disclosure/announcement/general/c/c_20181225_4698811.shtml)
+- 2019-01-08 601975.SH 无涨跌幅限制。 [2019-01 月度审计](step1b_backfill_month_2019-01.json) [交易公告](https://edu.sse.com.cn/attention/c/4747935.shtml)
 - 2019-01 按原始时间字段归类的有成交盘中临停 12 条。 [2019-01 月度审计](step1b_backfill_month_2019-01.json) [上交所停复牌制度](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20180806_10784917.shtml) · [深交所停牌制度](https://docs.static.szse.cn/www/disclosure/notice/general/W020180328432865528017.pdf#page=17)
 - 2019-02 按原始时间字段归类的有成交盘中临停 5 条。 [2019-02 月度审计](step1b_backfill_month_2019-02.json) [上交所停复牌制度](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20180806_10784917.shtml) · [深交所停牌制度](https://docs.static.szse.cn/www/disclosure/notice/general/W020180328432865528017.pdf#page=17)
 - 2019-03 按原始时间字段归类的有成交盘中临停 12 条。 [2019-03 月度审计](step1b_backfill_month_2019-03.json) [上交所停复牌制度](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20180806_10784917.shtml) · [深交所停牌制度](https://docs.static.szse.cn/www/disclosure/notice/general/W020180328432865528017.pdf#page=17)
