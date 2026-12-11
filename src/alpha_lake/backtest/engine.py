@@ -62,6 +62,7 @@ class Bar:
     limit_status: str = "missing"
     up_limit: float | None = None
     down_limit: float | None = None
+    suspended_at_open: bool = False
 
 
 @dataclass
@@ -215,7 +216,7 @@ class Engine:
         bar = self._bar(code)
         if bar is None:
             return "missing_bar"
-        if bar.suspended:
+        if bar.suspended or bar.suspended_at_open:
             return "suspended"
         if price(bar.open) is None or price(bar.adj_factor) is None:
             return "missing_open_or_factor"

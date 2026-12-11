@@ -18,7 +18,7 @@ from alpha_lake.step1b_daily import (
 from alpha_lake.step1b_events import _normalize_values, event_requests
 from alpha_lake.step1b_source import (
     LEGACY_EXPRESS_FIELDS, Archive, EvidenceError, audit_chunks, calendar_chunk, chunk, compact, daily_chunk, days,
-    fetch_chunks, paged_chunks,
+    digest, fetch_chunks, paged_chunks,
 )
 
 A, B, C = ("000001.SZ", "000002.SZ", "600000.SH")
@@ -311,8 +311,8 @@ def test_code_change_only_deduplicates_equal_raw_bars_with_provenance():
         _deduplicate_codes(SESSION, {"daily": {old: quote, new: {**quote, "vol": 1.0}}})
 
 
-@pytest.mark.parametrize("missing_active_board", [False, True])
-def test_lagged_monthly_delisting_and_forward_transition_preserve_membership(tmp_path, monkeypatch, missing_active_board):
+@pytest.mark.parametrize("board_evidence", ["bounded", "missing", "verified_unbounded", "changed_row"])
+def test_lagged_monthly_delisting_and_forward_transition_preserve_membership(tmp_path, monkeypatch, board_evidence):
     from alpha_lake import step1b_daily
 
     monkeypatch.setattr(step1b_daily, "INDEX_SIZE", dict.fromkeys(IDX, 2))
@@ -331,22 +331,36 @@ def test_lagged_monthly_delisting_and_forward_transition_preserve_membership(tmp
                    for code, end in ((A, compact(delisted)), (B, None), (old, compact(effective)), (new, None))]
     for status in ("L", "D", "P"):
         add(archive, chunk("stock_basic", list_status=status), [row for row in instruments if row["list_status"] == status])
+    verified = None
     for day, symbols in ((anchor, (A, B, old)), (first, (A, B, old)), (delisted, (B, old)), (effective, (B, new))):
         rows = [{"ts_code": code, "trade_date": compact(day)} for code in symbols]
-        add(archive, daily_chunk("daily", day), [{**r, "open": 10, "high": 11, "low": 9, "close": 10,
-                                                  "pre_close": 10, "vol": 30, "amount": 40} for r in rows])
+        daily = [{**r, "open": 10, "high": 11, "low": 9, "close": 10,
+                  "pre_close": 10, "vol": 30, "amount": 40} for r in rows]
+        add(archive, daily_chunk("daily", day), daily)
         add(archive, daily_chunk("daily_basic", day), [{**r, "total_mv": 20} for r in rows])
         if day == anchor:
             continue
         add(archive, daily_chunk("adj_factor", day), [{**r, "adj_factor": 1} for r in rows])
         add(archive, daily_chunk("suspend_d", day))
         add(archive, daily_chunk("stock_st", day), [{"ts_code": C, "trade_date": compact(day)}])
-        add(archive, daily_chunk("stk_limit", day), [{**r, "up_limit": 11, "down_limit": 9} for r in rows
-                 if not (missing_active_board and day == effective and r["ts_code"] == B)])
+        bounds = [{**r, "up_limit": 11, "down_limit": 9} for r in rows
+                  if not (board_evidence == "missing" and day == effective and r["ts_code"] == B)]
+        add(archive, daily_chunk("stk_limit", day), bounds)
+        if day == effective and board_evidence in ("verified_unbounded", "changed_row"):
+            daily_row = next(row for row in daily if row["ts_code"] == B)
+            limit_row = next(row for row in bounds if row["ts_code"] == B)
+            verified = {"ts_code": B, "trade_date": day.isoformat(), "daily_sha256": digest(daily_row),
+                        "limit_sha256": digest(limit_row) if board_evidence == "verified_unbounded" else "0" * 64,
+                        "suspended_at_open": True}
+            monkeypatch.setitem(step1b_daily.UNBOUNDED_SESSIONS, (day, B), verified)
     plan = lake_plan(archive, first, effective, (), MONTHLY_PROXY, calendar_override=calendar_days,
                      shared_names=[], periods=())
     assert all(daily_chunk(api, day, A) not in plan.chunks for day in (delisted, effective)
                for api in ("daily", "adj_factor", "daily_basic", "stk_limit", "suspend_d"))
+    if board_evidence == "changed_row":
+        with pytest.raises(EvidenceError, match="Raw rows differ from the verified unbounded session"):
+            acceptance(archive, plan, settings, first, effective, ())
+        return
     result = acceptance(archive, plan, settings, first, effective, ())
     assert result["mid_month_delisted_exclusions"] == [
         {"index_code": IDX[0], "ts_code": A, "delist_date": delisted.isoformat(),
@@ -356,7 +370,7 @@ def test_lagged_monthly_delisting_and_forward_transition_preserve_membership(tmp
                for r in result["membership_conservation"])
     assert {(r["index_code"], r["old_code"], r["new_code"], r["first_switched_session"], r["switched_sessions"])
             for r in result["mid_month_code_transitions"]} == {(index, old, new, effective.isoformat(), 1) for index in IDX}
-    if missing_active_board:
+    if board_evidence == "missing":
         assert result["status"] == "blocked" and result["snapshot"] is None
         assert result["blocking_issues"] == {"missing_board_for_active_member": 1}
         return
@@ -367,6 +381,16 @@ def test_lagged_monthly_delisting_and_forward_transition_preserve_membership(tmp
         assert (first, IDX[0], A) in rows and all(code != A or day < delisted for day, _, code in rows)
         for index in IDX:
             assert (delisted, index, old) in rows and (effective, index, new) in rows
+        if verified is not None:
+            assert result["sh_sz_board_match_rate"] == 1
+            assert result["market_coverage"]["sh_sz_verified_unbounded_rows"] == 1
+            assert result["session_issues"][-1]["verified_unbounded_sessions"] == [verified]
+            assert db.execute("""
+                SELECT limit_status, up_limit, down_limit, is_suspended, is_suspended_at_open
+                FROM daily_stk_limit JOIN raw_daily_bars USING (trade_date, ts_code)
+                JOIN pit_st_status USING (trade_date, ts_code)
+                WHERE trade_date = ? AND ts_code = ?
+            """, (effective, B)).fetchone() == ("unbounded", None, None, False, True)
     duplicated_source = {(index, anchor): ("a" * 64, {old: 50, new: 50}) for index in IDX}
     selected, gaps = membership_by_session((effective,), (), duplicated_source, tier=MONTHLY_PROXY, calendar=calendar_days)
     assert not selected and {g["reason"] for g in gaps} == {"duplicate_security_in_snapshot"}

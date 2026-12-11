@@ -63,6 +63,22 @@ def _load_suspension_conflicts() -> dict:
 SUSPENSION_CONFLICTS = _load_suspension_conflicts()
 
 
+def _load_unbounded_sessions() -> dict:
+    path = Path(__file__).with_name("verified_unbounded_sessions.json")
+    entries = {}
+    for item in json.loads(path.read_bytes()):
+        key = date.fromisoformat(item["trade_date"]), code_of(item["ts_code"])
+        if (key in entries or not isinstance(item["suspended_at_open"], bool)
+                or not all(re.fullmatch(r"[a-f0-9]{64}", item[field]) for field in ("daily_sha256", "limit_sha256"))
+                or not all(item[field].startswith("https://") for field in ("limit_notice", "opening_notice"))):
+            raise EvidenceError("Invalid verified unbounded session")
+        entries[key] = item
+    return entries
+
+
+UNBOUNDED_SESSIONS = _load_unbounded_sessions()
+
+
 def historical_code(symbol: str, day: date) -> str:
     for old, new, effective, _, _ in CODE_CHANGES:
         if symbol in (old, new):
@@ -320,11 +336,19 @@ def _market_symbols(receipts: list[Receipt], day: date, symbols: set[str] | None
         if not symbol.endswith((".SH", ".SZ")) or (symbols is not None and symbol not in symbols):
             continue
         if symbol in result:
-            if result[symbol] == row:
+            previous = result[symbol]
+            if previous == row:
                 continue
             # Different partial intraday notices must never establish a full suspension.
-            if api == "suspend_d" and all(previous.get("suspend_timing") for previous in (result[symbol], row)):
-                continue
+            if api == "suspend_d":
+                if previous.get("suspend_timing") and row.get("suspend_timing"):
+                    continue
+                # A resumption record can coexist with a separate, timed intraday halt.
+                if {previous.get("suspend_type"), row.get("suspend_type")} == {"R", "S"}:
+                    halt = row if row["suspend_type"] == "S" else previous
+                    if halt.get("suspend_timing"):
+                        result[symbol] = halt
+                        continue
             raise EvidenceError(f"Conflicting {api} rows for one session and symbol")
         result[symbol] = row
     return result
@@ -647,6 +671,17 @@ def build_daily_rows(
         parts, records = _market_day(archive, day, scoped, full_market=full_market, audit=cleanup)
         audit = Counter()
         trading_codes = scoped
+        verified_unbounded = {}
+        for symbol, daily in records["daily"].items():
+            evidence = UNBOUNDED_SESSIONS.get((day, symbol))
+            if evidence is None:
+                continue
+            if (digest(daily) != evidence["daily_sha256"]
+                    or digest(records["stk_limit"].get(symbol, {})) != evidence["limit_sha256"]):
+                raise EvidenceError("Raw rows differ from the verified unbounded session")
+            verified_unbounded[symbol] = evidence
+        if verified_unbounded:
+            cleanup["verified_unbounded_sessions"] = [verified_unbounded[code] for code in sorted(verified_unbounded)]
         if full_market:
             st_part = daily_chunk("stock_st", day)
             st_reply = archive.get(st_part)
@@ -657,12 +692,14 @@ def build_daily_rows(
                 ).get("resolution") != "retain_observed_daily_bar_verified_intraday_halt"
             }
             trading_codes = scoped | records["daily"].keys() | full_stops
+            opening_stops = full_stops | {code for code, evidence in verified_unbounded.items()
+                                          if evidence["suspended_at_open"]}
             if st_reply is None or not st_reply.usable or not st_reply.items:
                 audit["unavailable_market_st_status"] += 1
             else:
                 stock_st = {historical_code(code, day): row
                             for code, row in _by_symbol(archive, st_part, day, None, "stock_st").items()}
-                outputs["pit_st_status"].extend(_market_st_rows(listings, name_history, stock_st, full_stops, day))
+                outputs["pit_st_status"].extend(_market_st_rows(listings, name_history, stock_st, opening_stops, day))
         for api in DAILY_APIS:
             part = next(part for part in parts if part.api == api)
             reply = archive.get(part)
@@ -714,16 +751,19 @@ def build_daily_rows(
                 audit["missing_daily_basic"] += 1
             bounds = records["stk_limit"].get(symbol, {})
             up, down = number(bounds.get("up_limit")), number(bounds.get("down_limit"))
-            bounded = up is not None and down is not None and 0 < down < up
+            unbounded = symbol in verified_unbounded
+            bounded = not unbounded and up is not None and down is not None and 0 < down < up
             outputs["daily_stk_limit"].append({**key,
                                                "up_limit": up if bounded else None,
                                                "down_limit": down if bounded else None,
-                                               "limit_status": "bounded" if bounded else "missing",
-                                               "limit_source": "official" if bounded else None})
+                                               "limit_status": "unbounded" if unbounded else "bounded" if bounded else "missing",
+                                               "limit_source": "exchange_notice" if unbounded else "official" if bounded else None})
             if daily:
                 coverage["sh_sz_daily_rows"] += 1
                 coverage["sh_sz_matched_boards"] += int(bounded)
-            if not bounded and not full_stop and symbol in scoped:
+                if unbounded:
+                    coverage["sh_sz_verified_unbounded_rows"] += 1
+            if not (bounded or unbounded or full_stop) and symbol in scoped:
                 audit["missing_board_for_active_member"] += 1
                 missing_member_boards.add(symbol)
             if not full_market:

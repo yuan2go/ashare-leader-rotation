@@ -48,7 +48,8 @@ class Market:
         except KeyError:
             return None
         return Bar(row["open"], row["close"], row["adj_factor"], bool(row["is_suspended"]),
-                   row["limit_status"], row["up_limit"], row["down_limit"])
+                   row["limit_status"], row["up_limit"], row["down_limit"],
+                   suspended_at_open=bool(row.get("is_suspended_at_open", False)))
 
     def adjusted(self, name):
         # raw_s * factor_s / factor_t is the as-of price at signal t. The shared
@@ -104,6 +105,7 @@ def read_market(root: Path, *, through: date | None, universe: str, include_even
                    b.amount, b.adj_factor, b.is_suspended, d.turnover_rate_f,
                    coalesce(l.limit_status, 'missing') AS limit_status, l.up_limit, l.down_limit,
                    coalesce(s.is_st, true) AS is_st,
+                   coalesce(s.is_suspended_at_open, false) AS is_suspended_at_open,
                    coalesce(i.list_date <= c.listing_cutoff AND
                             (i.delist_date IS NULL OR b.trade_date < i.delist_date), false) AS listed_120
             FROM raw_daily_bars b JOIN step2_symbols USING (ts_code)

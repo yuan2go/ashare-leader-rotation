@@ -13,9 +13,11 @@ from alpha_lake.catalog import combine_snapshots, register_parquet_views, verify
 from alpha_lake.config import Settings
 from alpha_lake.step1b import _publish_lake
 from alpha_lake.step1b_backfill import PAUSED, run
-from alpha_lake.step1b_daily import CODE_CHANGES, _canonicalize_suspension_codes, code_change_candidates, suspension_conflict
+from alpha_lake.step1b_daily import (
+    CODE_CHANGES, _canonicalize_suspension_codes, _market_symbols, code_change_candidates, suspension_conflict,
+)
 from alpha_lake.step1b_events import _normalize_values, build_event_rows, quarterly_requests
-from alpha_lake.step1b_source import Archive, EvidenceError, chunk, digest
+from alpha_lake.step1b_source import Archive, EvidenceError, Receipt, chunk, digest
 
 A, B, C = "000001.SZ", "000002.SZ", "000003.SZ"
 JAN = date(2016, 1, 4)
@@ -231,6 +233,19 @@ def test_reviewed_suspension_conflict_matches_only_the_two_verified_raw_rows(mon
     assert suspension_conflict(JAN, A, {**bar, "vol": 11}, notice) is None
     assert suspension_conflict(JAN, A, bar, {**notice, "suspend_timing": "10:55"}) is None
     assert suspension_conflict(FEB, A, bar, notice) is None
+
+
+def test_timed_halt_can_coexist_with_a_resumption_record():
+    fields = ("ts_code", "trade_date", "suspend_type", "suspend_timing")
+    resumption = (A, "20160104", "R", None)
+    timed_halt = (A, "20160104", "S", "09:30-10:00,10:01-14:57")
+    for rows in ((resumption, timed_halt), (timed_halt, resumption)):
+        receipt = Receipt("ok", "", False, "", fields, rows)
+        assert _market_symbols([receipt], JAN, {A}, "suspend_d") == {A: dict(zip(fields, timed_halt, strict=True))}
+    untimed_halt = (*timed_halt[:-1], None)
+    receipt = Receipt("ok", "", False, "", fields, (resumption, untimed_halt))
+    with pytest.raises(EvidenceError, match="Conflicting suspend_d"):
+        _market_symbols([receipt], JAN, {A}, "suspend_d")
 
 
 def test_permanent_gateway_error_stops_instead_of_returning_resume_code(tmp_path, monkeypatch):

@@ -40,12 +40,14 @@ def test_gold_market_fees_t1_and_locked_tail():
         (days[0], "up"): Bar(10, 10, 1, False, "bounded", 10, 8),
         (days[0], "missing"): Bar(10, 10, 1, False, "missing"),
         (days[0], "suspended"): Bar(10, 10, 1, True, "bounded", 11, 9),
+        (days[0], "halted_open"): Bar(10, 10, 1, limit_status="unbounded", suspended_at_open=True),
     }
     engine = Engine(days, lambda day, code: bars.get((day, code)), capital=12_000, weight_cap=1)
     engine.start(0)
     assert engine.buy("portfolio", "up", 1006) == "limit_up"
     assert engine.buy("portfolio", "missing", 1006) == "missing_limit"
     assert engine.buy("portfolio", "suspended", 1006) == "suspended"
+    assert engine.buy("portfolio", "halted_open", 1006) == "suspended"
     assert engine.buy("portfolio", code, 1006) == "filled"
     assert engine.exit("portfolio", code, "sell-original") == "t_plus_one"
     engine.close()

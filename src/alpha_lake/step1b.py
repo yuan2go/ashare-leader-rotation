@@ -187,11 +187,13 @@ def acceptance(
         market_counts["duplicate_daily_codes_excluded"] += len(day["code_changes"])
     matched = market_counts["sh_sz_matched_boards"]
     market_rows = market_counts["sh_sz_daily_rows"]
+    unbounded = market_counts["sh_sz_verified_unbounded_rows"]
+    board_applicable = market_rows - unbounded
     result = {"status": "blocked" if issues else "accepted",
               "first": first.isoformat(), "last": last.isoformat(),
               "calendar_sessions": len(plan.sessions), "verified_dual_index_sessions": len(plan.membership),
               "membership_tier": plan.tier, "market_coverage": dict(market_counts),
-              "sh_sz_board_match_rate": matched / market_rows if market_rows else None,
+              "sh_sz_board_match_rate": matched / board_applicable if board_applicable else None,
               "instrument_intake": intake,
               "membership_gaps": plan.membership_gaps, "candidate_constituent_snapshots": plan.index_evidence_candidates,
               "blocking_issues": dict(issues), "session_issues": day_counts,
@@ -208,8 +210,10 @@ def acceptance(
                 )
             """).fetchone()[0]
             delisted = db.execute("SELECT count(*) FROM instruments_all WHERE list_status = 'D'").fetchone()[0]
-            daily_count, matched_count = db.execute("""
-                SELECT count(*), count(*) FILTER (WHERE limits.limit_status = 'bounded')
+            daily_count, matched_count, unbounded_count = db.execute("""
+                SELECT count(*), count(*) FILTER (WHERE limits.limit_status = 'bounded'),
+                       count(*) FILTER (WHERE limits.limit_status = 'unbounded'
+                                        AND limits.limit_source = 'exchange_notice')
                 FROM raw_daily_bars bars LEFT JOIN daily_stk_limit limits USING (ts_code, trade_date)
                 WHERE NOT bars.is_suspended AND right(bars.ts_code, 3) IN ('.SH', '.SZ')
             """).fetchone()
@@ -224,11 +228,13 @@ def acceptance(
                             for row in membership_audit["membership_conservation"]]
                 if actual != expected:
                     raise EvidenceError("Published constituent counts differ from the conservation audit")
-            if plan.ranking_anchor and (daily_count, matched_count) != (market_rows, matched):
+            if plan.ranking_anchor and (daily_count, matched_count, unbounded_count) != (market_rows, matched, unbounded):
                 raise EvidenceError("Published daily board coverage differs from the audit")
             summary = {"dual_index_sessions": counts, "delisted_instruments": delisted,
                        "sh_sz_active_bars": daily_count, "sh_sz_bounded_bars": matched_count,
                        "duplicate_primary_keys": 0, "manifest_verified": True}
+            if unbounded_count:
+                summary["sh_sz_verified_unbounded_bars"] = unbounded_count
             if plan.rule_calendar:
                 summary["rule_universe_rows"], summary["rule_universe_sessions"] = db.execute(
                     "SELECT count(*), count(DISTINCT trade_date) FROM v_rule_mid_small_universe"
