@@ -13,7 +13,7 @@ import pyarrow.parquet as pq
 from alpha_lake.catalog import create_snapshot_manifest, write_partition
 from alpha_lake.step1b import _local_path
 from alpha_lake.step1b_daily import UNBOUNDED_SESSIONS
-from alpha_lake.step1b_rule_boards import NO_BOARD_PAIR
+from alpha_lake.step1b_rule_boards import NO_BOARD_PAIRS
 from alpha_lake.step1b_source import Archive, EvidenceError, daily_chunk, digest
 
 
@@ -27,9 +27,9 @@ def verify_legacy_limit_placeholders(settings, db):
         SELECT l.trade_date, l.ts_code, l.limit_status, l.limit_source, b.is_suspended,
                b.open, b.high, b.low, b.close, b.pre_close
         FROM daily_stk_limit l LEFT JOIN raw_daily_bars b USING (trade_date, ts_code)
-        WHERE (l.up_limit, l.down_limit) = (?, ?)
+        WHERE (l.up_limit, l.down_limit) IN ((?, ?), (?, ?), (?, ?))
         ORDER BY l.trade_date, l.ts_code
-    """, NO_BOARD_PAIR).fetchall()
+    """, [price for pair in sorted(NO_BOARD_PAIRS) for price in pair]).fetchall()
     if not rows:
         return []
     archive = Archive(_local_path(settings, settings.raw_root / "step1b" / "v1"))

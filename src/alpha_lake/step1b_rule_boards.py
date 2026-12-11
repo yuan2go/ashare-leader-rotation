@@ -10,6 +10,7 @@ from .step1b_source import EvidenceError, daily_chunk, digest, number
 
 
 NO_BOARD_PAIR = (100_000, 0.01)
+NO_BOARD_PAIRS = frozenset((NO_BOARD_PAIR, (999_999.999, 0.01), (1_000_000, 0.01)))
 
 
 def _load_incidents():

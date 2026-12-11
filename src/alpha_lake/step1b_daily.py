@@ -12,7 +12,7 @@ import re
 from .config import SHANGHAI
 from .schemas import INDEX_CODES, MONTHLY_PROXY, OFFICIAL_MEMBERSHIP
 from .step1b_non_equity import verified_non_equity_name
-from .step1b_rule_boards import NO_BOARD_PAIR, reviewed_rule_boards
+from .step1b_rule_boards import NO_BOARD_PAIRS, reviewed_rule_boards
 from .step1b_source import (
     DAILY_APIS, INDEX_SIZE, Archive, Chunk, EvidenceError, Receipt, chunk, code_of, compact,
     calendar_chunk, daily_chunk, digest, month_windows, number, optional_day, paged_chunks, read_calendar, vendor_day,
@@ -438,7 +438,7 @@ def _registration_ipo_sessions(symbol: str, listed: date, calendar: tuple[date, 
 
 def _board_prices(row: dict) -> tuple[float | None, float | None]:
     up, down = number(row.get("up_limit")), number(row.get("down_limit"))
-    if (up, down) == NO_BOARD_PAIR:
+    if (up, down) in NO_BOARD_PAIRS:
         # The provider emits this exact pair on sessions without exchange price limits.
         # The session still needs independent evidence to qualify as unbounded.
         return None, None
@@ -803,6 +803,9 @@ def build_daily_rows(
                         "listing_session": sessions.index(day) + 1, "daily_sha256": digest(daily),
                         "limit_sha256": digest(bounds), "suspended_at_open": True,
                     }
+                    placeholder = (number(bounds.get("up_limit")), number(bounds.get("down_limit")))
+                    if placeholder in NO_BOARD_PAIRS:
+                        ipo_unbounded[symbol]["provider_no_board_pair"] = list(placeholder)
                 continue
             if (digest(daily) != evidence["daily_sha256"]
                     or digest(bounds) != evidence["limit_sha256"]

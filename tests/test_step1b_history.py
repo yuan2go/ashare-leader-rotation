@@ -77,7 +77,9 @@ def test_bulk_names_quarantine_only_the_verified_non_equity_row(tmp_path, monkey
 
 
 def test_exact_provider_no_board_pair_is_not_a_bounded_market_receipt():
-    assert _board_prices({"up_limit": 100_000.0, "down_limit": 0.01}) == (None, None)
+    for placeholder in (100_000.0, 999_999.999, 1_000_000.0):
+        assert _board_prices({"up_limit": placeholder, "down_limit": 0.01}) == (None, None)
+    assert _board_prices({"up_limit": 100_001.0, "down_limit": 0.01}) == (100_001.0, 0.01)
     assert _board_prices({"up_limit": 60.79, "down_limit": 40.53}) == (60.79, 40.53)
     assert _board_prices({"up_limit": 10.0, "down_limit": 0.01}) == (10.0, 0.01)
 
