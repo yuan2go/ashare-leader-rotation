@@ -275,7 +275,11 @@ def fetch_chunks(
                     except (EvidenceError, OSError, ValueError):
                         probe.stop_reason = "raw_archive_rejected"
                 elif stop_on_transport_error and not probe.stop_reason:
-                    probe.stop_reason = result.record["status"]
+                    status = result.record["status"]
+                    http_status = result.record["http_status"]
+                    if status == "http_error" and http_status is not None and (http_status == 408 or http_status >= 500):
+                        status = "upstream_unavailable"
+                    probe.stop_reason = status
                 if progress:
                     progress(item, result.record["status"])
             if previous_count == probe.request_count:

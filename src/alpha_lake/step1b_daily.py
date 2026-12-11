@@ -38,6 +38,31 @@ CODE_CHANGES = load_code_changes(Path(__file__).with_name("verified_code_changes
 VENUE_SUFFIXES = {"SSE": ".SH", "SZSE": ".SZ"}
 
 
+def suspension_conflict(day: date, symbol: str, daily: dict, suspension: dict) -> dict | None:
+    reviewed = SUSPENSION_CONFLICTS.get((day.isoformat(), symbol))
+    if (reviewed and reviewed["daily_sha256"] == digest(daily)
+            and reviewed["suspension_sha256"] == digest(suspension)):
+        return reviewed
+    return None
+
+
+def _load_suspension_conflicts() -> dict:
+    path = Path(__file__).with_name("verified_suspension_conflicts.json")
+    entries = {}
+    for item in json.loads(path.read_bytes()):
+        key = (date.fromisoformat(item["trade_date"]).isoformat(), code_of(item["ts_code"]))
+        if (key in entries or item["resolution"] not in {
+                "retain_observed_daily_bar_block_opening_eligibility", "retain_observed_daily_bar_verified_intraday_halt",
+        } or not all(re.fullmatch(r"[a-f0-9]{64}", item[field]) for field in ("daily_sha256", "suspension_sha256"))
+                or not all(item[field].startswith("https://") for field in ("opening_notice", "intraday_record"))):
+            raise EvidenceError("Invalid reviewed suspension conflict")
+        entries[key] = item
+    return entries
+
+
+SUSPENSION_CONFLICTS = _load_suspension_conflicts()
+
+
 def historical_code(symbol: str, day: date) -> str:
     for old, new, effective, _, _ in CODE_CHANGES:
         if symbol in (old, new):
@@ -282,8 +307,11 @@ def _market_day(
     records = {api: _market_symbols(receipts, day, requested, api) if receipts else {}
                for api, receipts in feeds.items()}
     duplicates = _deduplicate_codes(day, records)
+    suspension_aliases = _canonicalize_suspension_codes(day, records["suspend_d"])
     if audit is not None:
         audit["code_changes"] = duplicates
+        if suspension_aliases:
+            audit["relabelled_suspension_notices"] = suspension_aliases
         audit["unverified_code_changes"] = code_change_candidates(day, records) if full_market else []
         audit["bj_excluded"] = {
             api: sum(str(row["ts_code"]).endswith(".BJ") for receipt in receipts
@@ -301,12 +329,33 @@ def _market_day(
         if api == "suspend_d":
             targets = symbols if receipt.truncated else symbols - records["daily"].keys()
         else:
-            targets = symbols - {code for code, row in records["suspend_d"].items() if _full_suspension(row)}
+            targets = symbols - {
+                code for code, row in records["suspend_d"].items()
+                if _full_suspension(row) and not suspension_conflict(day, code, records["daily"].get(code, {}), row)
+            }
         for symbol in sorted(set(targets) - records[api].keys()):
             leaf = daily_chunk(api, day, symbol)
             parts.append(leaf)
             records[api].update(_by_symbol(archive, leaf, day, {symbol}, api))
     return parts, records
+
+
+def _canonicalize_suspension_codes(day: date, notices: dict[str, dict]) -> list[dict]:
+    """A dated suspension can be backfilled under a verified later ticker."""
+    audit = []
+    for old, new, effective, _, source in CODE_CHANGES:
+        active, alias = (old, new) if day < effective else (new, old)
+        if alias not in notices:
+            continue
+        raw = notices[alias]
+        normalized = {**raw, "ts_code": active}
+        if active in notices and notices[active] != normalized:
+            raise EvidenceError(f"Verified code aliases carry conflicting suspension notices on {day.isoformat()}")
+        notices[active] = normalized
+        del notices[alias]
+        audit.append({"trade_date": day.isoformat(), "kept": active, "reported_as": alias,
+                      "source_ref": source, "suspension_sha256": digest(raw)})
+    return audit
 
 
 def _deduplicate_codes(day: date, records: dict) -> list[dict]:
@@ -551,8 +600,12 @@ def build_daily_rows(
         if full_market:
             st_part = daily_chunk("stock_st", day)
             st_reply = archive.get(st_part)
-            full_stops = {historical_code(symbol, day) for symbol, row in records["suspend_d"].items()
-                          if _full_suspension(row)}
+            full_stops = {
+                historical_code(symbol, day) for symbol, row in records["suspend_d"].items()
+                if _full_suspension(row) and (
+                    suspension_conflict(day, symbol, records["daily"].get(symbol, {}), row) or {}
+                ).get("resolution") != "retain_observed_daily_bar_verified_intraday_halt"
+            }
             trading_codes = scoped | records["daily"].keys() | full_stops
             if st_reply is None or not st_reply.usable or not st_reply.items:
                 audit["unavailable_market_st_status"] += 1
@@ -575,6 +628,7 @@ def build_daily_rows(
                 for symbol, weight in sorted(weights.items())
             )
         coverage = Counter()
+        missing_member_boards = set()
         for symbol in sorted(trading_codes):
             key = {"ts_code": symbol, "trade_date": day}
             listing = listings.get(symbol)
@@ -584,9 +638,18 @@ def build_daily_rows(
                 coverage["unknown_or_ineligible_listing"] += 1
                 continue
             daily = records["daily"].get(symbol, {})
-            full_stop = _full_suspension(records["suspend_d"].get(symbol, {}))
-            if daily and full_stop and symbol in scoped:
-                audit["conflicting_suspension_and_bar"] += 1
+            suspension = records["suspend_d"].get(symbol, {})
+            full_stop = _full_suspension(suspension)
+            if daily and full_stop:
+                reviewed = suspension_conflict(day, symbol, daily, suspension)
+                if reviewed:
+                    # Keep trading observations for the day. Opening status above still follows
+                    # the conservative full-stop evidence until the first halt time is settled.
+                    full_stop = False
+                    cleanup.setdefault("reviewed_suspension_conflicts", []).append(reviewed)
+                elif symbol in scoped:
+                    audit["conflicting_suspension_and_bar"] += 1
+                    cleanup.setdefault("unverified_suspension_conflict_codes", []).append(symbol)
             bar = _bar_row(key, daily, records["adj_factor"].get(symbol, {}), full_stop and not daily)
             if bar is None:
                 coverage["missing_daily_or_adj_factor"] += 1
@@ -612,12 +675,15 @@ def build_daily_rows(
                 coverage["sh_sz_matched_boards"] += int(bounded)
             if not bounded and not full_stop and symbol in scoped:
                 audit["missing_board_for_active_member"] += 1
+                missing_member_boards.add(symbol)
             if not full_market:
                 risk = _st_row(symbol, day, name_history.get(symbol, []))
                 if risk is None:
                     audit["missing_pit_st_interval"] += 1
                 else:
                     outputs["pit_st_status"].append(risk)
+        for candidate in cleanup["unverified_code_changes"]:
+            candidate["blocks_member_board_acceptance"] = candidate["code_without_boards"] in missing_member_boards
         detail.append({"date": day.isoformat(), "members": len(scoped),
                        "issues": dict(+audit), "market_coverage": dict(coverage), **cleanup})
         issues.update(audit)

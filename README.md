@@ -60,6 +60,29 @@ uv run python -B -X utf8 scripts/backfill_step1b.py --start-year 2016 --end-year
 
 [2016 年预算](reports/step1b_backfill_2016_budget.json) · [2016 年 1 月离线对账](reports/step1b_backfill_jan2016_reconciliation.json)
 
+### 2016 年度验收与夜间接力
+
+全年回填结束后，离线运行年度验收。命令逐月核对清单，验证年度 DuckDB 主键、244 个交易日、成分层级和沪深板价，并记录各报告期的实际网关分页结果。
+
+```sh
+uv run python -B -X utf8 scripts/audit_step1b_2016.py
+uv run python -B -X utf8 scripts/backfill_step1b.py --start-year 2017 --end-year 2026 --estimate
+```
+
+在本机终端启动对应系统的接力脚本。每轮预算为 1,500 次，单批最多 35 次，请求间隔 0.35 秒。日志追加到 `data/raw/step1b/backfill_logs/backfill_<year>.log`。
+
+```powershell
+pwsh -NoProfile -File ./scripts/run_backfill_unattended.ps1 -StartYear 2017 -EndYear 2026 -MaxPasses 0
+```
+
+```sh
+bash scripts/run_backfill_unattended.sh --start-year 2017 --end-year 2026 --max-passes 0
+```
+
+`MaxPasses=0` 表示本次终端运行不限制轮数，正数限制整个运行的轮数。只有退出码 75 会自动续跑，连续 429 采用 10、20、40、60 秒退避。其他失败立即停止并保留日志。接力按完整自然年处理，尚未结束的年份返回 75 并等待下次启动。需要单独查看未结束年份的已完成月份时，使用 `backfill_step1b.py`。
+
+[2016 年度实测验收](reports/step1b_2016_full_year_acceptance.md) · [2017–2026 基础请求预算](reports/step1b_backfill_2017_2026_budget.json)
+
 ### 2016 年板价与研报诊断
 
 `--diagnostics` 默认逐证券比对已缓存的同日未复权日线和有效双板价。单次显式诊断计划为 28 个请求，覆盖 2016 年首个开市日和 12 个月末开市日，以及一只股票的研报字段样本。增加 `--full-year` 会把核查范围扩到全年的开市日，仍按相同硬上限分批续查。

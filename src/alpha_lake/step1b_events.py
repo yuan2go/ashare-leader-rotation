@@ -168,6 +168,7 @@ def build_event_rows(
             scope.update((old, new))
     versions: dict[tuple, dict[str, dict]] = defaultdict(dict)
     quarterly_disclosures = set()
+    alias_versions = defaultdict(dict)
     for leaf in leaves:
         receipt = archive.get(leaf.request)
         quarterly = isinstance(leaf, QuarterEvent)
@@ -177,6 +178,10 @@ def build_event_rows(
         for row in receipt.rows("ts_code", "ann_date", "end_date", allow_truncated=quarterly):
             if quarterly and vendor_day(row["end_date"]) != leaf.period:
                 raise EvidenceError("Event response escapes its requested fiscal period")
+            # Bulk quarters can include provider-specific Beijing identifiers outside both indices.
+            if quarterly and isinstance(row["ts_code"], str) and row["ts_code"].endswith(".BJ"):
+                excluded["outside_sh_sz_event_venue"] += 1
+                continue
             symbol = code_of(row["ts_code"])
             if not quarterly and leaf.symbol is not None and symbol != leaf.symbol:
                 raise EvidenceError("Single-symbol event chunk returned another security")
@@ -235,6 +240,7 @@ def build_event_rows(
             key = (leaf.api, event_id, ann.toordinal())
             if quarterly and leaf.api == "disclosure_date":
                 quarterly_disclosures.add(key)
+            alias_versions[key][fingerprint] = (row["ts_code"], digest({**row, "ts_code": symbol}))
             versions[key][fingerprint] = {
                 "event_id": event_id, "ts_code": symbol, "fiscal_period": fiscal, "stage": stage,
                 "revision_seq": ann.toordinal(), "ann_date": ann,
@@ -247,6 +253,12 @@ def build_event_rows(
         api = key[0]
         if len(payloads) == 1:
             admitted[DATASET[api]].append(next(iter(payloads.values())))
+        elif len({identity for _, identity in alias_versions[key].values()}) == 1:
+            # Historical code mapping is independently verified. Preserve the raw row with the
+            # contemporaneous code when all other vendor fields are identical.
+            chosen = min(payloads, key=lambda sha: (alias_versions[key][sha][0] != payloads[sha]["ts_code"], sha))
+            admitted[DATASET[api]].append(payloads[chosen])
+            excluded["duplicate_verified_code_change_event"] += len(payloads) - 1
         elif key in quarterly_disclosures:
             # Schedule variants describe the same actual disclosure. Keep the actual event
             # and withhold any disputed schedule metadata.

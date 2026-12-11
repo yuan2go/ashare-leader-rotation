@@ -29,6 +29,8 @@ from .step1b_source import (
 CALENDAR_SPANS = ((date(2015, 5, 1), date(2015, 10, 31)), (date(2015, 11, 1), date(2026, 12, 31)))
 STATE_VERSION = 1
 PAUSED = 75
+RESUMABLE_STOPS = {"budget_exhausted", "offline_missing_receipts", "rate_limited",
+                   "transport_error", "upstream_unavailable"}
 
 
 def _atomic_json(path: Path, value: dict) -> None:
@@ -198,6 +200,8 @@ def run(
         state["deferred_months"] = [lo.strftime("%Y-%m") for lo, hi in month_windows(first, end) if hi >= as_of]
         state.pop("error_type", None)
         state.pop("evidence_error", None)
+        state.update(status="running", stop_reason=None, last_run_market_http_requests=0)
+        _atomic_json(checkpoint, state)
 
         def persist_progress(part, status):
             state["total_market_http_attempts"] += 1
@@ -235,7 +239,7 @@ def run(
             common_archive = Archive(archive_path, settings.tushare_token)
             reason = collect(common_archive, lambda: _shared(common_archive, completed_horizon, periods)[0])
             if reason:
-                return finish("paused", reason)
+                return finish("paused" if reason in RESUMABLE_STOPS else "blocked", reason)
             calendar = _calendar(common_archive)
             _, names = _shared(common_archive, completed_horizon, periods)
             if not calendar:
@@ -259,7 +263,7 @@ def run(
                                       calendar_override=calendar, shared_names=names, periods=periods)
                     reason = collect(archive, lambda: planner().chunks)
                     if reason:
-                        return finish("paused", reason)
+                        return finish("paused" if reason in RESUMABLE_STOPS else "blocked", reason)
                     result = acceptance(archive, planner(), settings, lower, upper, ())
                     candidates = _record_candidates(settings, lower, result)
                     result["unverified_code_change_candidates"] = candidates

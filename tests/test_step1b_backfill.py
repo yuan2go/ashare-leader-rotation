@@ -13,9 +13,9 @@ from alpha_lake.catalog import combine_snapshots, register_parquet_views, verify
 from alpha_lake.config import Settings
 from alpha_lake.step1b import _publish_lake
 from alpha_lake.step1b_backfill import PAUSED, run
-from alpha_lake.step1b_daily import CODE_CHANGES, code_change_candidates
+from alpha_lake.step1b_daily import CODE_CHANGES, _canonicalize_suspension_codes, code_change_candidates, suspension_conflict
 from alpha_lake.step1b_events import build_event_rows, quarterly_requests
-from alpha_lake.step1b_source import Archive, EvidenceError, chunk
+from alpha_lake.step1b_source import Archive, EvidenceError, chunk, digest
 
 A, B, C = "000001.SZ", "000002.SZ", "000003.SZ"
 JAN = date(2016, 1, 4)
@@ -92,10 +92,14 @@ def test_actual_disclosure_survives_later_schedule_revision(tmp_path):
     save(archive, roots[1])
     raw = {"ts_code": A, "ann_date": "20160120", "end_date": "20151231",
            "pre_date": "20160617", "actual_date": "20160101", "modify_date": "20160617,20160802"}
-    save(archive, roots[2], [raw, {**raw, "pre_date": "20160901"}, {**raw, "ts_code": B, "actual_date": None}])
+    save(archive, roots[2], [
+        raw, {**raw, "pre_date": "20160901"}, {**raw, "ts_code": B, "actual_date": None},
+        {**raw, "ts_code": "A22045.BJ"},
+    ])
     _, leaves = quarterly_requests(archive, (PRIOR,))
     result, issues, excluded = build_event_rows(archive, leaves, membership(JAN, A, B), CALENDAR)
     assert not issues and excluded["schedule_only"] == 1 and excluded["duplicate_disclosure_schedule_variants"] == 1
+    assert excluded["outside_sh_sz_event_venue"] == 1
     row, = result["events_disclosure"]
     assert row["ann_date"] == row["actual_disclosure_date"] == date(2016, 1, 1)
     assert (row["first_tradable_session"], row["first_tradable_window"]) == (JAN, "09:30")
@@ -192,3 +196,54 @@ def test_combined_catalog_keeps_one_master_key_and_merges_calendar_flags(tmp_pat
         ]
         assert db.execute("SELECT count(*) FROM instruments_all").fetchone() == (1,)
         assert db.execute("SELECT count(*) FROM daily_basic").fetchone() == (1,)
+
+
+def test_verified_historical_alias_keeps_identical_event_with_contemporaneous_code(tmp_path):
+    archive = Archive(tmp_path)
+    roots, _ = quarterly_requests(archive, (PRIOR,))
+    save(archive, roots[0])
+    save(archive, roots[2])
+    express = {"ts_code": "300114.SZ", "ann_date": "20160101", "end_date": "20151231",
+               "revenue": 500.0, "n_income": 100.0}
+    save(archive, roots[1], [{**express, "ts_code": "302132.SZ"}, express])
+    _, leaves = quarterly_requests(archive, (PRIOR,))
+    rows, issues, excluded = build_event_rows(archive, leaves, membership(JAN, "300114.SZ"), CALENDAR)
+    assert not issues and excluded["duplicate_verified_code_change_event"] == 1
+    admitted, = rows["events_express"]
+    archived_old = next(row for row in archive.get(roots[1]).rows() if row["ts_code"] == "300114.SZ")
+    assert admitted["ts_code"] == "300114.SZ" and admitted["raw_sha256"] == digest(archived_old)
+
+
+def test_reviewed_suspension_conflict_matches_only_the_two_verified_raw_rows(monkeypatch):
+    from alpha_lake import step1b_daily
+
+    bar = {"ts_code": A, "trade_date": "20160104", "vol": 10}
+    notice = {"ts_code": A, "trade_date": "20160104", "suspend_type": "S", "suspend_timing": None}
+    reviewed = {"daily_sha256": digest(bar), "suspension_sha256": digest(notice)}
+    monkeypatch.setitem(step1b_daily.SUSPENSION_CONFLICTS, (JAN.isoformat(), A), reviewed)
+    assert suspension_conflict(JAN, A, bar, notice) == reviewed
+    assert suspension_conflict(JAN, A, {**bar, "vol": 11}, notice) is None
+    assert suspension_conflict(JAN, A, bar, {**notice, "suspend_timing": "10:55"}) is None
+    assert suspension_conflict(FEB, A, bar, notice) is None
+
+
+def test_permanent_gateway_error_stops_instead_of_returning_resume_code(tmp_path, monkeypatch):
+    invoke, transport = _runner(tmp_path, monkeypatch, 3)
+    transport.post.side_effect = [_response(), _response(401)]
+    code, state = invoke(10)
+    assert code == 2 and state["status"] == "blocked"
+    assert state["stop_reason"] == "invalid_credentials"
+    assert transport.post.call_count == 2
+
+
+def test_verified_later_ticker_suspension_is_joined_to_the_effective_historical_code():
+    day = date(2016, 7, 7)
+    raw = {"ts_code": "001914.SZ", "trade_date": "20160707", "suspend_type": "S", "suspend_timing": None}
+    notices = {"001914.SZ": raw}
+    audit, = _canonicalize_suspension_codes(day, notices)
+    assert notices == {"000043.SZ": {**raw, "ts_code": "000043.SZ"}}
+    assert audit["reported_as"] == "001914.SZ" and audit["suspension_sha256"] == digest(raw)
+    with pytest.raises(EvidenceError, match="conflicting suspension notices"):
+        _canonicalize_suspension_codes(day, {"001914.SZ": raw, "000043.SZ": {
+            **raw, "ts_code": "000043.SZ", "suspend_type": "R",
+        }})
