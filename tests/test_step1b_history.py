@@ -117,3 +117,49 @@ def test_star_rule_recovery_requires_exact_receipts_and_mature_listing(tmp_path,
     receipts["stk_limit"] = "a" * 64
     with pytest.raises(EvidenceError, match="differs from its archived version"):
         reviewed_rule_boards(archive, current, previous, inputs, {code: (date(2019, 7, 22),)})
+
+
+
+@pytest.mark.parametrize("changed_amount", [False, True])
+def test_forecast_alias_replay_requires_the_reviewed_rows_and_receipt(tmp_path, monkeypatch, changed_amount):
+    from alpha_lake import step1b_events
+
+    old_code, new_code = "300114.SZ", "302132.SZ"
+    period, announced, session = date(2021, 6, 30), date(2021, 7, 7), date(2021, 7, 8)
+    request = chunk("forecast_vip", period=compact(period))
+    columns = request.fields.split(",")
+    original = dict.fromkeys(columns)
+    original.update(ts_code=old_code, ann_date=compact(announced), end_date=compact(period),
+                    net_profit_min=18_608.0, net_profit_max=20_040.0, summary="official symbol copy")
+    alias = {**original, "ts_code": new_code, "summary": "formatted vendor copy"}
+    variants = [original, alias]
+    exact = Archive(tmp_path / "exact")
+    receipt = exact.save(request, status="ok", fields=columns, items=[row.values() for row in variants])
+    event_id = f"forecast:{old_code}:{period}"
+    reviewed = {
+        "keep_sha256": digest(original), "source_ref": "https://example.org/announcement",
+        "variants": [
+            {"ts_code": row["ts_code"], "raw_sha256": digest(row), "response_sha256": receipt.response_sha256}
+            for row in variants
+        ],
+    }
+    monkeypatch.setitem(step1b_events.REVIEWED_EVENT_ALIASES, ("forecast", event_id, announced.toordinal()), reviewed)
+    archive = exact
+    if changed_amount:
+        archive = Archive(tmp_path / "changed")
+        alias["net_profit_min"] = 18_609.0
+        archive.save(request, status="ok", fields=columns, items=[row.values() for row in variants])
+    detail = {}
+    leaves = [step1b_events.QuarterEvent("forecast", period, request, verified_page=True)]
+    membership = {session: {"000905.SH": (None, {old_code: 1.0})}}
+    result, blocked, excluded = step1b_events.build_event_rows(
+        archive, leaves, membership, (announced, session), audit=detail,
+    )
+    if changed_amount:
+        assert not result["events_forecast"] and blocked == {"conflicting_same_day_event_versions": 1}
+        assert len(detail["blocked_event_variants"][0]["variants"]) == 2
+    else:
+        admitted, = result["events_forecast"]
+        assert not blocked and excluded == {"reviewed_duplicate_event_alias": 1}
+        assert admitted["raw_sha256"] == digest(original) and admitted["ts_code"] == old_code
+        assert detail["reviewed_event_aliases"] == [reviewed]

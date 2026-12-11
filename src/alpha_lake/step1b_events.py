@@ -3,6 +3,9 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
+import json
+from pathlib import Path
+import re
 from typing import Iterable
 
 from .pit_rules import map_event_tradable_clock
@@ -12,6 +15,41 @@ from .step1b_source import Archive, Chunk, EvidenceError, chunk, code_of, compac
 EVENT_APIS = ("forecast", "express", "disclosure_date")
 STAGE = {"forecast": "forecast", "express": "express", "disclosure_date": "financial"}
 DATASET = {"forecast": "events_forecast", "express": "events_express", "disclosure_date": "events_disclosure"}
+
+
+def _load_reviewed_event_aliases() -> dict:
+    registry = Path(__file__).with_name("verified_event_aliases.json")
+    reviewed = {}
+    for item in json.loads(registry.read_bytes()):
+        key = item["api"], item["event_id"], date.fromisoformat(item["ann_date"]).toordinal()
+        rows = item["variants"]
+        if (key in reviewed or key[0] not in DATASET or len(rows) != 2
+                or len({row["ts_code"] for row in rows}) != 2
+                or len({row["raw_sha256"] for row in rows}) != 2
+                or item["keep_sha256"] not in {row["raw_sha256"] for row in rows}
+                or not all(re.fullmatch(r"[0-9a-f]{64}", row[field]) for row in rows
+                           for field in ("raw_sha256", "response_sha256"))
+                or not item["source_ref"].startswith("https://")):
+            raise EvidenceError("Invalid reviewed event alias evidence")
+        reviewed[key] = item
+    return reviewed
+
+
+REVIEWED_EVENT_ALIASES = _load_reviewed_event_aliases()
+
+
+def _reviewed_event_alias(key, sources, payloads):
+    entry = REVIEWED_EVENT_ALIASES.get(key)
+    if not entry:
+        return None
+    observed = {(sha, code, response) for sha, (code, _, response) in sources.items()}
+    verified = {(row["raw_sha256"], row["ts_code"], row["response_sha256"]) for row in entry["variants"]}
+    if observed != verified or sources[entry["keep_sha256"]][0] != payloads[entry["keep_sha256"]]["ts_code"]:
+        return None
+    codes = {row["ts_code"] for row in entry["variants"]}
+    if any(codes == {old, new} for old, new, _, _, _ in CODE_CHANGES):
+        return entry
+    return None
 
 
 @dataclass(frozen=True)
@@ -163,6 +201,7 @@ def _normalize_values(api: str, row: dict) -> dict:
 
 def build_event_rows(
     archive: Archive, leaves: list[EventWindow | QuarterEvent], membership: dict, calendar: tuple[date, ...],
+    *, audit: dict | None = None,
 ) -> tuple[dict, Counter, Counter]:
     admitted = {dataset: [] for dataset in DATASET.values()}
     issues, excluded = Counter(), Counter()
@@ -247,7 +286,7 @@ def build_event_rows(
             key = (leaf.api, event_id, ann.toordinal())
             if quarterly and leaf.api == "disclosure_date":
                 quarterly_disclosures.add(key)
-            alias_versions[key][fingerprint] = (row["ts_code"], digest({**row, "ts_code": symbol}))
+            alias_versions[key][fingerprint] = (row["ts_code"], digest({**row, "ts_code": symbol}), receipt.response_sha256)
             versions[key][fingerprint] = {
                 "event_id": event_id, "ts_code": symbol, "fiscal_period": fiscal, "stage": stage,
                 "revision_seq": ann.toordinal(), "ann_date": ann,
@@ -260,12 +299,17 @@ def build_event_rows(
         api = key[0]
         if len(payloads) == 1:
             admitted[DATASET[api]].append(next(iter(payloads.values())))
-        elif len({identity for _, identity in alias_versions[key].values()}) == 1:
+        elif len({identity for _, identity, _ in alias_versions[key].values()}) == 1:
             # Historical code mapping is independently verified. Preserve the raw row with the
             # contemporaneous code when all other vendor fields are identical.
             chosen = min(payloads, key=lambda sha: (alias_versions[key][sha][0] != payloads[sha]["ts_code"], sha))
             admitted[DATASET[api]].append(payloads[chosen])
             excluded["duplicate_verified_code_change_event"] += len(payloads) - 1
+        elif (entry := _reviewed_event_alias(key, alias_versions[key], payloads)) is not None:
+            admitted[DATASET[api]].append(payloads[entry["keep_sha256"]])
+            excluded["reviewed_duplicate_event_alias"] += len(payloads) - 1
+            if audit is not None:
+                audit.setdefault("reviewed_event_aliases", []).append(entry)
         elif key in quarterly_disclosures:
             # Schedule variants describe the same actual disclosure. Keep the actual event
             # and withhold any disputed schedule metadata.
@@ -277,4 +321,12 @@ def build_event_rows(
             excluded["duplicate_disclosure_schedule_variants"] += len(payloads) - 1
         else:
             issues["conflicting_same_day_event_versions"] += 1
+            if audit is not None:
+                audit.setdefault("blocked_event_variants", []).append({
+                    "api": api, "event_id": key[1], "ann_date": date.fromordinal(key[2]).isoformat(),
+                    "variants": [
+                        {"raw_sha256": sha, "ts_code": code, "response_sha256": response}
+                        for sha, (code, _, response) in sorted(alias_versions[key].items())
+                    ],
+                })
     return admitted, issues, excluded

@@ -164,13 +164,14 @@ def acceptance(
     if plan.tier == MONTHLY_PROXY and len([day for day in plan.rule_calendar if day < first]) < 120:
         issues["missing_rule_calendar_lookback"] += 1
     membership_audit = lagged_membership_audit(plan.membership)
+    event_version_audit = {}
     if plan.membership:
         daily, daily_issues, day_counts, intake = build_daily_rows(
             archive, plan.membership, ranking_anchor=plan.ranking_anchor, shared_names=plan.shared_names,
             calendar=plan.rule_calendar or plan.calendar,
         )
         event, event_issues, event_excluded = build_event_rows(
-            event_archive or archive, plan.event_leaves, plan.membership, plan.calendar,
+            event_archive or archive, plan.event_leaves, plan.membership, plan.calendar, audit=event_version_audit,
         )
         issues.update(daily_issues)
         issues.update(event_issues)
@@ -198,7 +199,8 @@ def acceptance(
               "instrument_intake": intake,
               "membership_gaps": plan.membership_gaps, "candidate_constituent_snapshots": plan.index_evidence_candidates,
               "blocking_issues": dict(issues), "session_issues": day_counts,
-              "event_exclusions": dict(event_excluded), "row_counts": {name: len(data) for name, data in rows.items()},
+              "event_exclusions": dict(event_excluded), **event_version_audit,
+              "row_counts": {name: len(data) for name, data in rows.items()},
               "snapshot": None, "snapshot_id": None, **membership_audit}
     if not issues:
         result["snapshot"], result["snapshot_id"] = _publish_lake(settings, first, last, rows, releases)

@@ -219,6 +219,9 @@ def _markdown(summaries, catalogs, refresh=None):
             for event in month.get("mid_month_code_transitions", []):
                 lines.append(f"- {event['old_code']} → {event['new_code']}，{event['effective_date']} 生效，"
                              f"涵盖 {event['switched_sessions']} 个代理池交易日。 {detail} [改码公告]({event['source_ref']})")
+            for event in month.get("reviewed_event_aliases", []):
+                lines.append(f"- {event['ann_date']} `{event['event_id']}` 的双代码摘要版本已对账。 "
+                             f"{detail} [原始业绩公告]({event['source_ref']})")
             ipo_sources = Counter()
             rule_boards = []
             timed_halts = 0
