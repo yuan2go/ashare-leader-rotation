@@ -1,0 +1,337 @@
+"""Offline execution arithmetic, clocks, invariance and research protocol tests."""
+
+from dataclasses import asdict
+from datetime import date
+import hashlib
+
+import numpy as np
+import pandas as pd
+import pyarrow as pa
+import pytest
+
+from alpha_lake.backtest import protocol
+from alpha_lake.backtest.engine import Bar, D, Engine, buy_lot, fees
+from alpha_lake.backtest.market import Market, benchmark
+from alpha_lake.catalog import SnapshotError, create_snapshot_manifest, open_snapshot_views, write_partition
+from alpha_lake.schemas import SCHEMAS
+from alpha_lake.strategies import regime_breadth as regime
+from alpha_lake.strategies import track_b_staggered as track_b
+from alpha_lake.strategies import track_c_pead_orj as track_c
+
+
+def test_gold_market_fees_t1_and_locked_tail():
+    days = tuple(date(2023, 8, n) for n in (24, 25, 28, 29))
+    code = "000001.SZ"
+    bars = {
+        (days[0], code): Bar(10, 10, 1, False, "bounded", 11, 9),
+        (days[1], code): Bar(9, 9, 1, False, "bounded", 11, 9),
+        (days[2], code): Bar(8.1, 8.1, 1, False, "bounded", 9.9, 8.1),
+        (days[3], code): Bar(8.5, 8.7, 1, False, "bounded", 8.91, 7.29),
+        (days[0], "up"): Bar(10, 10, 1, False, "bounded", 10, 8),
+        (days[0], "missing"): Bar(10, 10, 1, False, "missing"),
+        (days[0], "suspended"): Bar(10, 10, 1, True, "bounded", 11, 9),
+    }
+    engine = Engine(days, lambda day, code: bars.get((day, code)), capital=12_000, weight_cap=1)
+    engine.start(0)
+    assert engine.buy("portfolio", "up", 1006) == "limit_up"
+    assert engine.buy("portfolio", "missing", 1006) == "missing_limit"
+    assert engine.buy("portfolio", "suspended", 1006) == "suspended"
+    assert engine.buy("portfolio", code, 1006) == "filled"
+    assert engine.exit("portfolio", code, "sell-original") == "t_plus_one"
+    engine.close()
+    for i in (1, 2, 3):
+        engine.start(i)
+        engine.close()
+    buy, sell = engine.fills
+    assert (buy.shares, buy.gross, buy.commission, buy.transfer_fee, buy.stamp_tax) == (
+        100, D("1000.70"), D("5.00"), D(".01"), D(0),
+    )
+    assert sell.session == days[3] and sell.signal_id == "sell-original"
+    assert (sell.shares, sell.gross, sell.commission, sell.transfer_fee, sell.stamp_tax) == (
+        100, D("849.41"), D("5.00"), D(".01"), D(".42"),
+    )
+    assert [order["status"] for order in engine.orders if order["side"] == "sell"] == [
+        "t_plus_one", "limit_down", "limit_down", "filled",
+    ]
+    assert [day["equity"] for day in engine.ledger] == list(map(D, ("11994.29", "11894.29", "11804.29", "11838.27")))
+    assert engine.ledger[2]["positions"][0]["exit_pending"]
+    assert engine.ledger[2]["drawdown"] == D("11804.29") / D(12_000) - 1
+    assert fees(days[1], D(100_000), True) == (D(25), D(1), D(100))
+    assert fees(days[2], D(100_000), True) == (D(25), D(1), D(50))
+    assert sum(engine.contribution.values()) == engine.ledger[-1]["equity"] - engine.capital
+
+
+def test_gold_lots_proxy_settlement_and_physical_sell():
+    assert [buy_lot("000001.SZ", n) for n in (99, 100, 199, 299)] == [0, 100, 100, 200]
+    assert [buy_lot("688001.SH", n) for n in (100, 199, 200, 201)] == [0, 0, 200, 201]
+    days = tuple(date(2023, 8, n) for n in (23, 24, 25, 28))
+    bars = (Bar(10, 10, 1, limit_status="unbounded"),
+            Bar(None, None, None, True, "missing"),
+            Bar(5, 5.5, 2, limit_status="unbounded"),
+            Bar(5.5, 6, 2, limit_status="unbounded"))
+    board = "688001.SH"
+    engine = Engine(days, lambda day, _: bars[days.index(day)], capital=100_000, weight_cap=1)
+    engine.start(0)
+    assert engine.buy("portfolio", board, 2006) == "cash_or_lot"
+    assert engine.buy("portfolio", board, 2017) == "filled"
+    engine.close()
+    for i in (1, 2):
+        engine.start(i)
+        engine.close()
+    assert [row["positions"][0]["value"] for row in engine.ledger] == [D(2010), D(2010), D(2211)]
+    engine.start(3)
+    assert engine.exit("portfolio", board) == "filled"
+    engine.close()
+    buy, sell = engine.fills
+    assert buy.shares == sell.shares == 201
+    assert sell.proxy_settlement == D("1105.50")
+    assert sell.gross == D("1104.73")
+    assert sell.stamp_tax == D(".55")
+    assert sum(engine.contribution.values()) == engine.ledger[-1]["equity"] - engine.capital
+    assert engine.audit()["corporate_action_accounting"] == "adj_factor_total_return_proxy"
+
+
+def test_hard_entry_cap_includes_all_cohorts_and_fees():
+    days = [date(2022, 1, 3)]
+    engine = Engine(days, lambda *_: Bar(10, 10, 1, limit_status="unbounded"),
+                    capital=20_001, weight_cap=.10, sleeves=("a", "b"))
+    engine.start(0)
+    assert engine.buy("a", "000001.SZ", 1006) == "filled"
+    assert engine.buy("b", "000001.SZ", 1006) != "filled"
+    assert engine.positions["a"]["000001.SZ"].value / engine.equity() <= D(".10")
+    engine.close()
+
+
+def trading_days(n):
+    return tuple(pd.bdate_range("2022-01-03", periods=n).date)
+
+
+def make_event(sessions, j, code, *, stage="forecast", period=date(2021, 12, 31), rev=1, **fields):
+    return {
+        "stage": stage, "ann_date": sessions[j - 1], "first_tradable_session": sessions[j],
+        "first_tradable_window": "09:30", "ts_precision": "date_only_conservative",
+        "fiscal_period": period, "ts_code": code, "event_id": f"{stage}:{code}:{period}", "revision_seq": rev,
+        "p_change_min": 60, "p_change_max": 80, "forecast_type": "预增", **fields,
+    }
+
+
+def make_market(n, overrides=None, extra_events=()):
+    sessions = trading_days(n)
+    codes = [f"{i:06d}.SZ" for i in range(1, 29)]
+    rows = []
+    for k, code in enumerate(codes):
+        previous = 10 + k / 20
+        for i, day in enumerate(sessions):
+            opened = previous * (1 + .003 * np.sin(i + k))
+            closed = opened * (1 + .008 * np.cos(i * .7 + k * .4))
+            amount = 50_000_000 + i * 37_000
+            if k == 0 and i in (25, 59, 67):
+                opened, closed = previous * 1.045, previous * 1.05
+                amount *= 2.5
+            upper, lower = previous * 1.1, previous * .9
+            factor = 1.0
+            if i >= 60 and k % 3 == 0:
+                factor = 2.0
+            if i >= 60 and k % 3 == 1:
+                factor = .75
+                if i == 60:
+                    opened *= 5
+                    closed *= 5
+                    upper *= 6
+            rows.append({
+                "trade_date": day, "ts_code": code, "open": opened / factor, "close": closed / factor,
+                "high": max(opened, closed) * 1.001 / factor, "low": min(opened, closed) * .999 / factor,
+                "pre_close": previous / factor, "adj_factor": factor, "amount": amount,
+                "is_suspended": False, "limit_status": "bounded", "turnover_rate_f": 3.0 + np.sin(i * .3 + k),
+                "up_limit": upper / factor, "down_limit": lower / factor, "is_st": False, "listed_120": True,
+                **(overrides or {}).get((i, code), {}),
+            })
+            previous = closed
+    events = [make_event(sessions, 25, codes[0]), make_event(sessions, 36, codes[0], stage="express",
+                                                          yoy_net_profit=100)]
+    if n >= 60:
+        events.append(make_event(sessions, 59, codes[0], period=date(2022, 3, 31)))
+    if n > 67:
+        events.append(make_event(sessions, 67, codes[1], period=date(2022, 6, 30)))
+        # The extended frame also introduces a new code and changes wide-frame shape.
+        new_rows = [{**row, "ts_code": "000029.SZ"} for row in rows if row["ts_code"] == codes[-1]
+                    and row["trade_date"] >= sessions[60]]
+        rows.extend(new_rows)
+    events.extend(extra_events)
+    pool = {day: tuple(codes + (["000029.SZ"] if n > 67 and i >= 60 else [])) for i, day in enumerate(sessions)}
+    return Market(sessions, pd.DataFrame(rows), pool, events=events)
+
+
+def _execution_prefix(engine, through):
+    return protocol.json_bytes({
+        "daily": [row for row in engine.ledger if row["session"] <= through],
+        "orders": [row for row in engine.orders if row["session"] <= through],
+        "fills": [asdict(row) for row in engine.fills if row.session <= through],
+    })
+
+
+def test_factor_signal_fill_and_nav_prefix_is_byte_identical_after_split_and_price_spike():
+    short, extended = make_market(60), make_market(80)
+    through = short.sessions[-1]
+    b_results, c_results = [], []
+    for market in (short, extended):
+        ranks = list(track_b.rankings(market, "index_proxy"))
+        book, tape = track_b.run(market, ranks)
+        stress, _ = track_b.run(market, ranks, scenario="stress", rotations=tape)
+        b_results.append((ranks, book, tape, stress))
+        c_tapes, _ = track_c.signals(market, "index_proxy")
+        c_results.append((c_tapes, {track: [track_c.run(market, signals, track, scenario=scenario)
+                                           for scenario in ("primary", "stress")]
+                                    for track, signals in c_tapes.items()}))
+    (rank1, b1, tape1, stress1), (rank2, b2, tape2, stress2) = b_results
+    assert b1.fills and max(len(row["positions"]) for row in b1.ledger) == 20
+    assert all(len({p["code"] for p in row["positions"]}) == len(row["positions"]) for row in b1.ledger)
+    assert all(intent.sleeve == track_b.SLEEVES[i % 5] for i, intent in enumerate(tape1))
+    assert b1.fills[0].session == short.sessions[21]
+    assert stress1.fills[0].session == short.sessions[22]
+    assert b1.fills[0].signal_id == stress1.fills[0].signal_id
+    capacity, _ = track_b.run(short, rank1, capital=2_000_000)
+    assert max(len(row["positions"]) for row in capacity.ledger) == 20
+    assert all(row["cash"] >= 0 for row in capacity.ledger)
+    assert protocol.json_bytes([asdict(x) for x in tape1]) == protocol.json_bytes([asdict(x) for x in tape2[:60]])
+    for lhs, rhs in zip(rank1, rank2):
+        assert lhs.index.equals(rhs.index)
+        assert lhs.to_numpy(dtype="<f8").tobytes() == rhs.to_numpy(dtype="<f8").tobytes()
+    for lhs, rhs in ((b1, b2), (stress1, stress2)):
+        assert _execution_prefix(lhs, through) == _execution_prefix(rhs, through)
+
+    (t1, c1), (t2, c2) = c_results
+    for track in ("C1", "C2"):
+        assert t1[track] and c1[track][0].fills and c1[track][1].fills
+        assert protocol.json_bytes(track_c.signal_audit(t1[track], short.sessions)) == protocol.json_bytes(
+            track_c.signal_audit([signal for signal in t2[track] if signal.reaction < 60], extended.sessions),
+        )
+        for lhs, rhs in zip(c1[track], c2[track]):
+            assert _execution_prefix(lhs, through) == _execution_prefix(rhs, through)
+
+
+def test_c_orj_observed_at_close_and_no_second_disclosure_reentry():
+    market = make_market(55)
+    tapes, diagnostics = track_c.signals(market, "index_proxy")
+    assert diagnostics["later_disclosure_rows"] == 1
+    assert len(tapes["C1"]) == len(tapes["C2"]) == 1
+    preopen, confirmed = [track_c.run(market, tapes[track], track) for track in ("C1", "C2")]
+    assert [f.session for f in preopen.fills] == [market.sessions[i] for i in (25, 40)]
+    assert [f.session for f in confirmed.fills] == [market.sessions[i] for i in (26, 41)]
+    assert tapes["C2"][0].evidence == pytest.approx(.045)
+    illegal = track_c.EventSignal("000001.SZ", "lookahead", date(2021, 12, 31), 25, 25, .045)
+    with pytest.raises(ValueError, match="information clock"):
+        track_c.run(market, [illegal], "C2")
+
+
+def test_c1_abandons_limit_up_and_c2_spends_both_queue_sessions():
+    code = "000001.SZ"
+    market = make_market(50, {
+        (25, code): {"limit_status": "bounded", "up_limit": 10.0, "down_limit": 9.0, "open": 10.0},
+        (26, code): {"is_suspended": True},
+    })
+    sig = track_c.EventSignal(code, "manual", date(2021, 12, 31), 25, 25, 55)
+    engine = track_c.run(market, [sig], "C1")
+    assert not engine.fills and [order["status"] for order in engine.orders] == ["limit_up"]
+    confirmed = track_c.EventSignal(code, "manual", date(2021, 12, 31), 25, 26, .04)
+    engine = track_c.run(market, [confirmed], "C2")
+    assert engine.orders[0]["status"] == "suspended"
+    assert engine.fills[0].session == market.sessions[27]
+    expired = make_market(50, {(26, code): {"is_suspended": True}, (27, code): {"is_suspended": True}})
+    engine = track_c.run(expired, [confirmed], "C2")
+    assert not engine.fills and [order["status"] for order in engine.orders] == ["suspended", "suspended"]
+
+
+def test_c_financial_disclosure_veto_and_date_only_ambiguity():
+    days = trading_days(55)
+    code = "000007.SZ"
+    first = make_event(days, 22, code, stage="financial", actual_disclosure_date=days[21])
+    later = make_event(days, 24, code)
+    ambiguous = "000008.SZ"
+    same_date = [make_event(days, 25, ambiguous), make_event(days, 25, ambiguous, stage="express",
+                                                          yoy_net_profit=99)]
+    market = make_market(55, extra_events=[first, later, *same_date])
+    tape, diagnostics = track_c.signals(market, "index_proxy")
+    assert {event.code for event in tape["C1"]} == {"000001.SZ"}
+    assert diagnostics["later_disclosure_rows"] == 2 and diagnostics["ambiguous_first_publication"] == 1
+
+
+def test_regime_purges_all_overlapping_labels_and_keeps_fixed_predictions():
+    days = pd.bdate_range("2016-01-01", "2023-12-29").date
+    offsets = np.arange(len(days))
+    reference = pd.DataFrame(
+        {"return": .009 * np.sin(offsets * .06) + .002 * np.cos(offsets * 1.51),
+         "breadth": .5 + .3 * np.cos(offsets * .06)}, index=days,
+    )
+    data = regime.design(reference)
+    for name, train, valid in regime.expanding_splits(data):
+        boundary = pd.Timestamp(int(name), 1, 1)
+        assert not train.empty and not valid.empty
+        assert train["label_session"].max() < boundary <= valid["session"].min()
+        assert (valid["label_offset"] - valid["offset"] == 20).all()
+        assert valid["label_session"].max() < pd.Timestamp(int(name) + 1, 1, 1)
+        # At least one pre-boundary weekly observation is explicitly purged.
+        assert ((data["session"] < boundary) & (data["label_session"] >= boundary)).any()
+    full = regime.evaluate(reference)
+    only_is = regime.evaluate(reference.loc[:date(2022, 12, 31)])
+    assert only_is == full
+    assert full["G_LL"] == pytest.approx(1 - full["log_loss_p1"] / full["log_loss_p0"])
+    oos, = regime.expanding_splits(data, oos=True)
+    assert oos[1]["label_session"].max() < pd.Timestamp(2023, 1, 1) <= oos[2]["session"].min()
+
+
+def test_breadth_preserves_stale_and_missing_price_denominators():
+    day = trading_days(40)[29]
+    market = make_market(40, {
+        (29, "000001.SZ"): {"close": None, "limit_status": "missing"},
+        **{(i, "000002.SZ"): {"close": None} for i in range(30)},
+    })
+    stats = benchmark(market).loc[day]
+    assert stats["breadth_denom"] == 28
+    assert stats["breadth_stale_marks"] == 1
+    assert stats["breadth_missing_limits"] == 1
+    assert stats["breadth_valid"] == 27
+
+
+def test_resolution_blocks_holm_and_single_use_oos_lock(tmp_path):
+    with pytest.raises(ValueError, match="permutation resolution"):
+        protocol.validate_resolution(4, 79)
+    protocol.validate_resolution(4, 80)
+    assert protocol.block_permutation([1, 1], [0, 20], n_perm=999) == .25
+    assert protocol.holm({"x": .01, "y": .02, "z": None}, 4) == {"x": .04, "y": .06, "z": None}
+    path = tmp_path / "is_lock.json"
+    (tmp_path / "report.json").write_bytes(protocol.json_bytes({"IS": "sealed"}))
+    sha = hashlib.sha256((tmp_path / "report.json").read_bytes()).hexdigest()
+    protocol.publish_lock(path, {"capital": 450_000}, "some-id", sha)
+    with pytest.raises(ValueError, match="does not seal"):
+        protocol.start_oos(path, {"capital": 2_000_000}, "some-id")
+    assert not path.with_name(".oos_started").exists()
+    state = tmp_path / "claims"
+    protocol.start_oos(path, {"capital": 450_000}, "some-id", state)
+    with pytest.raises(ValueError, match="already started"):
+        protocol.start_oos(path, {"capital": 450_000}, "some-id", state)
+    copy = tmp_path / "other"
+    copy.mkdir()
+    (copy / "report.json").write_bytes((tmp_path / "report.json").read_bytes())
+    (copy / "is_lock.json").write_bytes(path.read_bytes())
+    with pytest.raises(ValueError, match="already started"):
+        protocol.start_oos(copy / "is_lock.json", {"capital": 450_000}, "some-id", state)
+
+
+def test_is_snapshot_scope_does_not_open_any_oos_parquet_bytes(tmp_path):
+    for year, month, day in ((2022, 12, 30), (2023, 1, 3)):
+        table = pa.Table.from_pylist([{
+            "trade_date": date(year, month, day), "in_snapshot_window": True,
+        }], schema=SCHEMAS["trading_sessions"])
+        path = write_partition(tmp_path, "trading_sessions", {"year": str(year), "month": f"{month:02}"}, table)
+    create_snapshot_manifest(tmp_path)
+    path.write_bytes(b"unreadable OOS bytes")
+    db, manifest = open_snapshot_views(tmp_path, through=protocol.IS_END)
+    with db:
+        assert db.sql("SELECT trade_date FROM trading_sessions").fetchall() == [(date(2022, 12, 30),)]
+        assert len(manifest["files"]) == 1
+    with pytest.raises(SnapshotError, match="SHA-256"):
+        open_snapshot_views(tmp_path)
+    path.unlink()
+    db, _ = open_snapshot_views(tmp_path, through=protocol.IS_END)
+    db.close()

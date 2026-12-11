@@ -104,19 +104,21 @@ def write_partition(
     return path
 
 
-def _inventory(root: Path) -> dict[str, Path]:
+def _inventory(root: Path, through: date | None = None) -> dict[str, Path]:
     if not root.is_dir() or _linked(root):
         raise SnapshotError("The lake root must be a normal directory")
     found = {}
     pending = [root]
     while pending:
         for path in pending.pop().iterdir():
+            relative = path.relative_to(root)
+            if through is not None and _is_later_partition(relative, through):
+                continue
             if _linked(path):
                 raise SnapshotError(f"Linked path in lake: {path.relative_to(root).as_posix()}")
             if path.is_dir():
                 pending.append(path)
                 continue
-            relative = path.relative_to(root)
             if relative == Path(MANIFEST_NAME):
                 continue
             if not path.is_file():
@@ -206,7 +208,7 @@ def create_snapshot_manifest(root: Path) -> dict:
     return manifest
 
 
-def _validate_manifest(root: Path, manifest: dict) -> None:
+def _validate_manifest(root: Path, manifest: dict, through: date | None = None) -> None:
     if not isinstance(manifest, dict) or set(manifest) != {"snapshot_id", "format_version", "created_at", "files"}:
         raise SnapshotError("Malformed snapshot manifest")
     head = {key: value for key, value in manifest.items() if key != "snapshot_id"}
@@ -224,7 +226,10 @@ def _validate_manifest(root: Path, manifest: dict) -> None:
     names = [row.get("path") for row in entries]
     if any(not isinstance(name, str) for name in names) or names != sorted(set(names)):
         raise SnapshotError("Snapshot paths must be unique and sorted")
-    inventory = _inventory(root)
+    if through is not None:
+        entries = [row for row in entries if _partition_in_scope(row["path"], through)]
+        names = [row["path"] for row in entries]
+    inventory = _inventory(root, through)
     if set(names) != inventory.keys():
         missing = sorted(set(names) - inventory.keys())
         extra = sorted(inventory.keys() - set(names))
@@ -239,7 +244,7 @@ def _validate_manifest(root: Path, manifest: dict) -> None:
             raise SnapshotError(f"Snapshot metadata mismatch: {name}")
 
 
-def verify_snapshot_manifest(root: Path) -> dict:
+def verify_snapshot_manifest(root: Path, *, through: date | None = None) -> dict:
     root = Path(root)
     path = root / MANIFEST_NAME
     try:
@@ -248,14 +253,41 @@ def verify_snapshot_manifest(root: Path) -> dict:
         manifest = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise SnapshotError("Snapshot manifest cannot be read") from exc
-    _validate_manifest(root, manifest)
+    _validate_manifest(root, manifest, through)
+    if through is not None:
+        manifest["files"] = [
+            row for row in manifest["files"] if _partition_in_scope(row["path"], through)
+        ]
     return manifest
+
+
+def _partition_in_scope(relative: str, through: date) -> bool:
+    path = Path(relative)
+    _split_partition(path)
+    return not _is_later_partition(path, through)
+
+
+def _is_later_partition(relative: Path, through: date) -> bool:
+    parts = relative.parts
+    if len(parts) < 2 or not re.fullmatch(r"year=[0-9]{4}", parts[1]):
+        return False
+    year = int(parts[1][5:])
+    if year != through.year:
+        return year > through.year
+    return len(parts) >= 3 and bool(re.fullmatch(r"month=[0-9]{2}", parts[2])) and int(parts[2][6:]) > through.month
 
 
 def register_parquet_views(root: Path, connection: duckdb.DuckDBPyConnection | None = None) -> duckdb.DuckDBPyConnection:
     """Expose each verified dataset as a non-updatable DuckDB view, without copying rows."""
+    return open_snapshot_views(root, connection)[0]
+
+
+def open_snapshot_views(
+    root: Path, connection: duckdb.DuckDBPyConnection | None = None, *, through: date | None = None,
+) -> tuple[duckdb.DuckDBPyConnection, dict]:
+    """Return the connection and verified files. Later partitions are never opened when bounded."""
     root = Path(root)
-    manifest = verify_snapshot_manifest(root)
+    manifest = verify_snapshot_manifest(root, through=through)
     sources = _sources(root, manifest["files"])
     owned = connection is None
     connection = duckdb.connect(":memory:") if owned else connection
@@ -264,7 +296,10 @@ def register_parquet_views(root: Path, connection: duckdb.DuckDBPyConnection | N
         connection.execute("BEGIN TRANSACTION")
         try:
             for dataset, paths in sources.items():
-                connection.read_parquet(paths, hive_partitioning=False).create_view(dataset, replace=False)
+                view = connection.read_parquet(paths, hive_partitioning=False)
+                if through is not None:
+                    view = view.filter(f"{DATASETS[dataset].date_field} <= DATE '{through.isoformat()}'")
+                view.create_view(dataset, replace=False)
             if {"trading_sessions", "instruments_all", "daily_basic", "pit_st_status"} <= sources.keys():
                 connection.execute("""
                     CREATE VIEW v_rule_mid_small_universe AS
@@ -302,7 +337,7 @@ def register_parquet_views(root: Path, connection: duckdb.DuckDBPyConnection | N
         if owned:
             connection.close()
         raise
-    return connection
+    return connection, manifest
 
 
 def combine_snapshots(destination: Path, roots: list[Path]) -> dict:
