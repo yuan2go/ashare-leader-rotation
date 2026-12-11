@@ -355,6 +355,16 @@ def open_snapshot_views(
     return connection, manifest
 
 
+def _protect_physical_snapshot(root: Path, manifest: dict) -> None:
+    write_bits = stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH
+    for relative in [MANIFEST_NAME, *(entry["path"] for entry in manifest["files"])]:
+        path = root / relative
+        metadata = path.stat()
+        if metadata.st_nlink != 1:
+            raise SnapshotError("A physically isolated snapshot file shares storage with another catalog")
+        path.chmod(stat.S_IMODE(metadata.st_mode) & ~write_bits)
+
+
 def combine_snapshots(destination: Path, roots: list[Path], *, physical_copy: bool = False,
                       instrument_as_of: date | None = None) -> dict:
     """Build a verified catalog from immutable month or year snapshots."""
@@ -368,7 +378,10 @@ def combine_snapshots(destination: Path, roots: list[Path], *, physical_copy: bo
             group = groups.setdefault(relative.parent, {})
             group.setdefault(entry["sha256"], root / relative)
     if destination.exists():
-        return verify_snapshot_manifest(destination)
+        manifest = verify_snapshot_manifest(destination)
+        if physical_copy:
+            _protect_physical_snapshot(destination, manifest)
+        return manifest
     destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".combined-", dir=destination.parent) as temporary:
         candidate = Path(temporary) / "snapshot"
@@ -413,4 +426,6 @@ def combine_snapshots(destination: Path, roots: list[Path], *, physical_copy: bo
         create_snapshot_manifest(candidate)
         manifest = verify_snapshot_manifest(candidate)
         candidate.rename(destination)
+        if physical_copy:
+            _protect_physical_snapshot(destination, manifest)
     return manifest

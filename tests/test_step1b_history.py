@@ -1,4 +1,5 @@
 from datetime import date
+import stat
 
 import pytest
 
@@ -35,7 +36,11 @@ def test_isolation_drops_future_listing_and_delisting_reference_fields(tmp_path)
     with register_parquet_views(original) as db:
         assert db.execute("SELECT count(*) FROM instruments_all").fetchone() == (2,)
     source_file, = (original / "trading_sessions").rglob("*.parquet")
-    assert not (sealed / source_file.relative_to(original)).samefile(source_file)
+    isolated_file = sealed / source_file.relative_to(original)
+    assert not isolated_file.samefile(source_file)
+    assert not isolated_file.stat().st_mode & stat.S_IWUSR
+    assert not (sealed / "snapshot_manifest.json").stat().st_mode & stat.S_IWUSR
+    assert source_file.stat().st_mode & stat.S_IWUSR
 
 
 def test_early_refresh_keeps_keys_and_already_observed_fields(monkeypatch):

@@ -4,13 +4,12 @@ import argparse
 from collections import Counter
 from datetime import date
 import json
-import stat
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import duckdb
 
-from alpha_lake.catalog import MANIFEST_NAME, combine_snapshots, open_snapshot_views, verify_snapshot_manifest
+from alpha_lake.catalog import combine_snapshots, open_snapshot_views, verify_snapshot_manifest
 from alpha_lake.config import load_settings
 from alpha_lake.step1b import _local_path, _write_report
 from alpha_lake.step1b_backfill import _calendar
@@ -143,11 +142,6 @@ def _seal_catalog(settings, first, last, refs):
             manifest = combine_snapshots(destination, sources, physical_copy=True, instrument_as_of=last)
     else:
         manifest = combine_snapshots(destination, roots, physical_copy=True, instrument_as_of=last)
-    for path in [MANIFEST_NAME, *(entry["path"] for entry in manifest["files"])]:
-        target = destination / path
-        if target.stat().st_nlink != 1:
-            raise EvidenceError("An isolated catalog file shares storage with another catalog")
-        target.chmod(stat.S_IREAD)
     return {"snapshot": destination.relative_to(settings.root).as_posix(), "snapshot_id": manifest["snapshot_id"]}
 
 
