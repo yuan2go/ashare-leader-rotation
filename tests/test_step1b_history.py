@@ -163,3 +163,53 @@ def test_forecast_alias_replay_requires_the_reviewed_rows_and_receipt(tmp_path, 
         assert not blocked and excluded == {"reviewed_duplicate_event_alias": 1}
         assert admitted["raw_sha256"] == digest(original) and admitted["ts_code"] == old_code
         assert detail["reviewed_event_aliases"] == [reviewed]
+
+
+
+def test_legacy_price_placeholder_requires_exact_evidence_and_repairs_copy(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from alpha_lake.catalog import verify_snapshot_manifest
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    import step1b_legacy_boards as legacy_boards
+
+    settings = Settings(tmp_path)
+    archive = Archive(settings.raw_root / "step1b" / "v1")
+    day, code = date(2016, 7, 6), "601966.SH"
+    key = {"trade_date": day, "ts_code": code}
+    raw_key = {**key, "trade_date": compact(day)}
+    prices = {"open": 10.0, "high": 11.0, "low": 9.0, "close": 10.5, "pre_close": 9.5}
+    limits = {"up_limit": 100_000.0, "down_limit": 0.01}
+    evidence = {**raw_key, "trade_date": day.isoformat(), "legacy_catalog_placeholder": True, "suspended_at_open": True}
+    for api, field, raw in [
+        ("daily", "daily_sha256", {**raw_key, **prices, "vol": 10.0}),
+        ("stk_limit", "limit_sha256", {**raw_key, **limits}),
+        ("suspend_d", "suspension_sha256", {**raw_key, "suspend_type": "S", "suspend_timing": "09:30-10:00"}),
+    ]:
+        part = daily_chunk(api, day)
+        fields = part.fields.split(",")
+        reply = archive.save(part, status="ok", fields=fields, items=[[raw.get(name) for name in fields]])
+        evidence[field] = digest(next(reply.rows()))
+    source, _ = _publish_lake(settings, day, day, {
+        "raw_daily_bars": [{**key, **prices, "vol": 10.0, "amount": 105.0,
+                            "is_suspended": False, "adj_factor": 1.0}],
+        "daily_stk_limit": [{**key, **limits, "limit_status": "bounded", "limit_source": "official"}],
+        "pit_st_status": [{**key, "is_st": False, "status_source": "stock_st", "is_suspended_at_open": False}],
+    }, ())
+    original = settings.root / source
+    initial = verify_snapshot_manifest(original)
+    with register_parquet_views(original) as db:
+        with pytest.raises(EvidenceError, match="Unreviewed board-price placeholder"):
+            monkeypatch.delitem(legacy_boards.UNBOUNDED_SESSIONS, (day, code), raising=False)
+            legacy_boards.verify_legacy_limit_placeholders(settings, db)
+        monkeypatch.setitem(legacy_boards.UNBOUNDED_SESSIONS, (day, code), evidence)
+        assert legacy_boards.verify_legacy_limit_placeholders(settings, db) == [evidence]
+    projected = legacy_boards.project_legacy_limit_rows(original, initial, tmp_path / "seal-input", [evidence])
+    with register_parquet_views(projected) as db:
+        assert legacy_boards.verify_legacy_limit_placeholders(settings, db) == []
+        assert db.execute("""
+            SELECT limit_status, limit_source, up_limit, down_limit, is_suspended_at_open
+            FROM daily_stk_limit JOIN pit_st_status USING (ts_code, trade_date)
+        """).fetchone() == ("unbounded", "exchange_notice", None, None, True)
+    assert verify_snapshot_manifest(original) == initial

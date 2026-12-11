@@ -5,6 +5,8 @@ from collections import Counter
 from datetime import date
 import json
 import stat
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import duckdb
 
@@ -15,6 +17,7 @@ from alpha_lake.step1b_backfill import _calendar
 from alpha_lake.step1b_source import Archive, EvidenceError, digest, month_windows
 
 from audit_step1b_2016 import _keys
+from step1b_legacy_boards import project_legacy_limit_rows, verify_legacy_limit_placeholders
 
 
 IS_RANGE = date(2016, 1, 1), date(2022, 12, 31)
@@ -71,6 +74,9 @@ def _catalog_stats(settings, reference, expected, *, verify_express=False, throu
         """).fetchone()
         if index_sessions != len(expected):
             raise EvidenceError("Catalog dual-index membership has gaps")
+        legacy = verify_legacy_limit_placeholders(settings, db)
+        if through is not None and legacy:
+            raise EvidenceError("An isolated catalog still contains a legacy board-price placeholder")
         bars, bounded, notice, ipo, rule_derived = db.execute("""
             SELECT count(*),
                    count(*) FILTER (WHERE l.limit_status = 'bounded'
@@ -84,12 +90,15 @@ def _catalog_stats(settings, reference, expected, *, verify_express=False, throu
             LEFT JOIN pit_st_status s USING (trade_date, ts_code)
             WHERE NOT b.is_suspended AND right(b.ts_code, 3) IN ('.SH', '.SZ')
         """).fetchone()
+        bounded -= len(legacy)
+        notice += len(legacy)
         if not bars or bounded + notice + ipo != bars:
             raise EvidenceError("Catalog has unmatched eligible SH/SZ board rows")
         result = {**reference, "sessions": len(admitted), "first_session": admitted[0].isoformat(),
                   "last_session": admitted[-1].isoformat(), "bars": bars, "bounded": bounded, "notice_unbounded": notice,
                   "ipo_unbounded": ipo, "rule_derived_boards": rule_derived, "rule_universe_rows": rules, "rule_universe_sessions": rule_sessions,
-                  "parquet_files": len(manifest["files"]), "duplicate_primary_keys": 0}
+                  "parquet_files": len(manifest["files"]), "duplicate_primary_keys": 0,
+                  "legacy_verified_unbounded": legacy}
         if verify_express:
             result["express"] = _express_stats(db)
         return result
@@ -113,12 +122,23 @@ def _express_stats(db):
 
 def _seal_catalog(settings, first, last, refs):
     roots = [_local_path(settings, settings.root / ref["snapshot"]) for ref in refs]
-    ids = [verify_snapshot_manifest(root)["snapshot_id"] for root in roots]
+    manifests = [verify_snapshot_manifest(root) for root in roots]
+    ids = [manifest["snapshot_id"] for manifest in manifests]
     if ids != [ref["snapshot_id"] for ref in refs]:
         raise EvidenceError("Isolated catalog inputs differ from the verified annual manifests")
-    identity = digest({"inputs": ids, "through": last.isoformat(), "physical_copy": True})
+    legacy = [ref.get("legacy_verified_unbounded", []) for ref in refs]
+    recipe = {"inputs": ids, "through": last.isoformat(), "physical_copy": True}
+    if any(legacy):
+        recipe["legacy_limit_evidence"] = legacy
+    identity = digest(recipe)
     destination = _local_path(settings, settings.lake_root / "step1b_catalogs" / f"{first}-{last}-{identity[:16]}")
-    manifest = combine_snapshots(destination, roots, physical_copy=True, instrument_as_of=last)
+    if any(legacy) and not destination.exists():
+        with TemporaryDirectory(prefix=".legacy-boards-", dir=destination.parent) as temp:
+            sources = [project_legacy_limit_rows(root, doc, Path(temp) / str(index), proofs) if proofs else root
+                       for index, (root, doc, proofs) in enumerate(zip(roots, manifests, legacy, strict=True))]
+            manifest = combine_snapshots(destination, sources, physical_copy=True, instrument_as_of=last)
+    else:
+        manifest = combine_snapshots(destination, roots, physical_copy=True, instrument_as_of=last)
     for path in [MANIFEST_NAME, *(entry["path"] for entry in manifest["files"])]:
         target = destination / path
         if target.stat().st_nlink != 1:
@@ -156,9 +176,11 @@ def _year_summary(settings, year, scopes, stored_calendar, refreshed):
     if summary["status"] == "accepted" and ref and not summary["blocked"] and summary["accepted_months"] == last.month:
         summary["catalog"] = _catalog_stats(settings, ref, expected, verify_express=True)
         actual = summary["catalog"]
+        preserved_placeholders = len(actual["legacy_verified_unbounded"])
         if ((counts["sh_sz_daily_rows"], counts["sh_sz_matched_boards"], counts["sh_sz_verified_unbounded_rows"],
              counts["sh_sz_rule_derived_boards"])
-                != (actual["bars"], actual["bounded"], actual["notice_unbounded"] + actual["ipo_unbounded"],
+                != (actual["bars"], actual["bounded"] + preserved_placeholders,
+                    actual["notice_unbounded"] + actual["ipo_unbounded"] - preserved_placeholders,
                     actual["rule_derived_boards"])):
             raise EvidenceError(f"{year} annual board totals differ from the monthly audit")
     return summary
@@ -201,6 +223,10 @@ def _markdown(summaries, catalogs, refresh=None):
                   "事件明细及原始行 SHA-256 保存在关联的月度 JSON。摘牌日期取已归档交易所证券名录。", ""])
     non_equity_seen = set()
     for s in summaries:
+        for event in s.get("catalog", {}).get("legacy_verified_unbounded", []):
+            lines.append(f"- {event['trade_date']} {event['ts_code']} 的旧年库保留供应商占位值。"
+                         f"按当时的首日申报制度单列，封存 IS 时在独立副本登记无日涨跌幅并限制开盘撮合。 "
+                         f"[首日交易制度]({event['limit_notice']}) [开盘临停公告]({event['opening_notice']})")
         for month in s["month_reports"]:
             if month["status"] != "accepted":
                 continue

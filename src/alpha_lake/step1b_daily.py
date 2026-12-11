@@ -84,6 +84,9 @@ def _load_unbounded_sessions() -> dict:
         key = date.fromisoformat(item["trade_date"]), code_of(item["ts_code"])
         if (key in entries or not isinstance(item["suspended_at_open"], bool)
                 or not isinstance(item.get("block_opening", False), bool)
+                or not isinstance(item.get("legacy_catalog_placeholder", False), bool)
+                or (item.get("legacy_catalog_placeholder") and "suspension_sha256" not in item)
+                or ("suspension_sha256" in item and not re.fullmatch(r"[a-f0-9]{64}", item["suspension_sha256"]))
                 or not all(re.fullmatch(r"[a-f0-9]{64}", item[field]) for field in ("daily_sha256", "limit_sha256"))
                 or not all(item[field].startswith("https://") for field in ("limit_notice", "opening_notice"))):
             raise EvidenceError("Invalid verified unbounded session")
@@ -802,7 +805,8 @@ def build_daily_rows(
                     }
                 continue
             if (digest(daily) != evidence["daily_sha256"]
-                    or digest(bounds) != evidence["limit_sha256"]):
+                    or digest(bounds) != evidence["limit_sha256"]
+                    or ("suspension_sha256" in evidence and digest(notice) != evidence["suspension_sha256"])):
                 raise EvidenceError("Raw rows differ from the verified unbounded session")
             verified_unbounded[symbol] = evidence
         if verified_unbounded:
