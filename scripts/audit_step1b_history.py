@@ -30,6 +30,8 @@ IPO_NOTICE = {
     "00": "https://www.szse.cn/www/marketServices/technicalservice/doc/P020230724535729507237.pdf#page=18",
 }
 DELIST_NOTICE = {
+    "000540.SZ": "https://static.cninfo.com.cn/finalpage/2023-07-07/1217260200.PDF#page=1",
+    "601258.SH": "https://static.cninfo.com.cn/finalpage/2023-06-22/1217116389.PDF#page=1",
     "600068.SH": "https://www.sse.com.cn/disclosure/announcement/listing/stock/c/c_20210909_82957014.shtml",
     "000748.SZ": "https://www.szse.cn/aboutus/trends/news/t20170118_518883.html",
     "000979.SZ": "https://disc.static.szse.cn/download/disc/disk01/finalpage/2018-12-28/c0f86b35-1ad0-4f00-af09-3e491ccd1164.PDF",
