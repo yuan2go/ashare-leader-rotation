@@ -68,6 +68,29 @@ class Phase5A(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"gzip 哈希"):
                 fs.proof(out,references[0])
 
+    def test_decision_revalidates_a_staged_cross_section_at_membership_change(self):
+        previous, day = "2026-11-30", "2026-12-01"
+        old_code, added_code, suspended_code = "000001.SZ", "000002.SZ", "000003.SZ"
+        staged_receipt = dict(http_status=200, captured_at="2026-11-30T20:00:00+08:00",
+                              server_date="Mon, 30 Nov 2026 12:00:00 GMT")
+        late_receipt = dict(http_status=200, captured_at="2026-12-01T19:00:00+08:00",
+                            server_date="Tue, 01 Dec 2026 11:00:00 GMT")
+        with TemporaryDirectory() as tmp:
+            c = Mock(out=Path(tmp))
+            staged = c.out / "factor_staging" / f"{previous}.json"
+            original = dict(observation_date=previous, rows={old_code: {}})
+            fs.write(staged, original)
+            c.valuation.side_effect = [
+                (original, ["original"], [staged_receipt]),
+                ({"rows": {old_code: {}, added_code: {}}}, ["fallback"], [late_receipt]),
+            ]
+            factors, refs, receipts = collector.decision_valuation(
+                c, previous, {old_code, added_code, suspended_code}, {suspended_code: "previous_suspension"})
+            c.valuation.assert_called_with(previous, use_staged=False)
+            self.assertEqual((refs, factors["no_row"]), (["fallback"], {suspended_code: "previous_suspension"}))
+            self.assertEqual(fs.classify(previous, day, receipts), fs.CATCHUP)
+            self.assertEqual(fs.load(staged), original)
+
     def test_signed_history_full_parity_protection_and_tickets(self):
         opening_hashes = runner.protected()
         self.assertEqual(len(opening_hashes),114)

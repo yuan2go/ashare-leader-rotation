@@ -157,10 +157,11 @@ def execute(request, *, export_v1=None, scheduled_catchup=False):
         ).returncode
 
     if scheduled_catchup:
-        from scripts.catch_up_shadow import catch_up, output_root
+        from scripts.catch_up_shadow import catch_up, latest_session, output_root
 
-        code = catch_up(output_root(), request.day.isoformat(), run)
-        if code:
+        out, day = output_root(), request.day.isoformat()
+        code = catch_up(out, day, run)
+        if code or latest_session(out)[0] != day:
             return code
     elif request.action in (Action.DAILY,Action.COLLECT):
         args = ["--profile","v7a"]

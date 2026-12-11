@@ -55,6 +55,13 @@ class PaperSyncDispatch(unittest.TestCase):
         self.assertEqual(finished["state"], "succeeded")
         self.assertEqual(finished["request_id"], request["request_id"])
 
+    def test_recovery_reuses_same_or_newer_request(self):
+        first = dispatch.enqueue(self.settings, "2026-12-08")
+        same = dispatch.enqueue(self.settings, "2026-12-08", only_if_missing=True)
+        older = dispatch.enqueue(self.settings, "2026-12-07", only_if_missing=True)
+        self.assertEqual(first, same)
+        self.assertEqual(first, older)
+
     def test_background_sync_measures_and_rejects_network_access(self):
         request = dispatch.enqueue(self.settings, "2026-12-07")
 

@@ -53,9 +53,13 @@ docker compose --profile ops up -d shadow-scheduler
 docker compose logs --tail 100 shadow-scheduler
 ```
 
-常驻 `shadow-scheduler` 由 Python 应用按上海时间在工作日 19:00 调度。数据未齐或运行失败时，20:30 和 22:00 自动重试。每次从影子账本最后入账日开始，按已核验的交易日历复用完整日包、补采缺口并逐日离线入账。运行回执记录在共享运行目录下的 `ops/shadow_scheduler_status.json`，进程重启后根据回执与账本续跑。无日期参数的 `DailyAll` 可手动追平至已收盘日。带 `--date` 的 `DailyAll` 用于指定日期的运维，`Collect` 只采集，`Ingest` 从现有日包入账。退出码 `10` 表示上游未发布。
+常驻 `shadow-scheduler` 按已核验的交易日历在上海时间 19:00 启动，未完成项使用 20:30 和 22:00 时槽重试。结转至下一交易日时，未完成项可在 09:00 和 14:30 补救，目标是上一交易日。账本按会话顺序复用完整日包、补采缺口并逐日离线入账。账本追平后，未完成的估值暂存只请求该观察日的 `daily_basic`，并复用日包内的成分和开市范围。暂存完成后，下一日包仍按各页原始 HTTP `Date` 和实际收包时钟独立判定 PIT。前瞻时窗收于下一交易日 15:00，迟到证据仍按实际时间归类。
 
-入账成功后尝试补齐三柱 60/40 侧车，最近核验日及告警见 `observer_v15/sidecar_sync_status.json` 与运维页。日更末尾写入模拟仓同步请求并退出，由独立的 `paper-sync` 服务补算盯市和已授权自动调仓。侧车与模拟仓同步各自记录结果，主任务退出码由入账决定。通知脚本用最终业务退出码判断告警，通知送达错误写入标准错误。
+共享运行目录的 `ops/shadow_scheduler_status.json` 以顶层 `state`、`exit_code`、`latest_session` 记录入账，并分别记录 `valuation` 和模拟仓入队 `paper_sync`。独立补采的尝试回执在 `valuation_status/<观察日>.json`。重启按回执、已入账日期、估值凭证和同步请求续跑。无日期参数的 `DailyAll` 可手动补账。带 `--date` 的 `DailyAll` 用于指定日期的运维，`Collect` 采集日包，`Ingest` 复用已有日包入账。退出码 `10` 表示上游未发布。
+
+新入账后尝试补齐三柱 60/40 侧车，最近核验日及告警见 `observer_v15/sidecar_sync_status.json` 与运维页。日更将已入账会话交给独立的 `paper-sync` 服务补算盯市和已授权自动调仓。同一会话的自动恢复复用现有同步请求，由同步服务记录最终处理结果。通知脚本使用账本退出码判断告警，通知送达错误写入标准错误。
+
+排查历史影响时，先用 SQLite 的 `mode=ro` 读取 `sessions.day`、`provenance_mode` 和 `packet`。对照观察日的 `collection_status/<观察日>.json`、`valuation_status/<观察日>.json`、`factor_staging/<观察日>.json` 及下一交易日日包的 `stocks_factors` 回执。用 `forward_session.proof` 核验每页回执与原始响应，再用 `forward_session.classify` 按观察日和下一交易日检查两个真实时钟。只有收包时间、覆盖范围和完整回执都可核验时，才能确认某份证据满足当时准入条件。仅有估值待发布记录或 `post_hoc_catchup` 标签时，无法判断 20:30 是否已经发布完整截面。模拟仓用 `paper/sync_request.json` 与 `paper/sync_status.json` 的 `request_id` 核对交付与处理结果。上述检查均使用本地文件。
 
 ### Phase 26 模拟持仓
 

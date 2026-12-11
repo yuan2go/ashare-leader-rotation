@@ -53,13 +53,14 @@ def test_partial_catalog_never_reports_ready(lake, statement, failed, succeeded)
 
 
 def test_live_contract_and_signed_projection():
-    for spec in (app.openapi(), app.state.catalog_overview_openapi()):
-        overview = spec["components"]["schemas"]["DataCenterOverview"]
-        assert {"busy", "degraded"}.issubset(overview["properties"]["lake_status"]["enum"])
-        for field in ("lake_coverage", "lake_last_success_at", "lake_diagnostic"):
-            assert field in overview["properties"] and field not in overview["required"]
-    signed = json.loads((ROOT / "backend/openapi_phase25.json").read_text())["components"]["schemas"]["DataCenterOverview"]
-    assert signed["properties"]["lake_status"]["enum"] == ["ready", "uninitialized", "deps_missing"]
+    signed = json.loads((ROOT / "backend/openapi_phase25.json").read_text(encoding="utf-8"))
+    assert app.openapi() == signed
+
+    spec = app.state.catalog_overview_openapi()
+    overview = spec["components"]["schemas"]["DataCenterOverview"]
+    assert {"busy", "degraded"}.issubset(overview["properties"]["lake_status"]["enum"])
+    for field in ("lake_coverage", "lake_last_success_at", "lake_diagnostic"):
+        assert field in overview["properties"] and field not in overview["required"]
 
 
 def test_writer_connection_excludes_read_only_catalog_until_release(lake):
