@@ -47,6 +47,11 @@ def _load_outside_market_events() -> dict:
                 or not entry["listed_code"].strip() or not entry["source_ref"].startswith("https://")
                 or not all(re.fullmatch(r"[0-9a-f]{64}", value) for value in key[2:])):
             raise EvidenceError("Invalid reviewed outside-market event")
+        if "listed_from" in entry and (
+            date.fromisoformat(entry["listed_from"]) <= date.fromisoformat(entry["ann_date"])
+            or not entry.get("listing_source_ref", "").startswith("https://")
+        ):
+            raise EvidenceError("An outside-market IPO event needs a verified later listing date")
         reviews[key] = entry
     return reviews
 
