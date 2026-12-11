@@ -70,14 +70,15 @@ def _catalog_stats(settings, reference, expected, *, verify_express=False, throu
         """).fetchone()
         if index_sessions != len(expected):
             raise EvidenceError("Catalog dual-index membership has gaps")
-        bars, bounded, notice, ipo = db.execute("""
+        bars, bounded, notice, ipo, rule_derived = db.execute("""
             SELECT count(*),
                    count(*) FILTER (WHERE l.limit_status = 'bounded'
                        AND isfinite(l.up_limit) AND isfinite(l.down_limit) AND l.up_limit > l.down_limit AND l.down_limit > 0),
                    count(*) FILTER (WHERE l.limit_status = 'unbounded' AND l.limit_source = 'exchange_notice'
                        AND l.up_limit IS NULL AND l.down_limit IS NULL),
                    count(*) FILTER (WHERE l.limit_status = 'unbounded' AND l.limit_source = 'exchange_ipo_rule'
-                       AND l.up_limit IS NULL AND l.down_limit IS NULL AND s.is_suspended_at_open)
+                       AND l.up_limit IS NULL AND l.down_limit IS NULL AND s.is_suspended_at_open),
+                   count(*) FILTER (WHERE l.limit_status = 'bounded' AND l.limit_source = 'derived_rule')
             FROM raw_daily_bars b LEFT JOIN daily_stk_limit l USING (trade_date, ts_code)
             LEFT JOIN pit_st_status s USING (trade_date, ts_code)
             WHERE NOT b.is_suspended AND right(b.ts_code, 3) IN ('.SH', '.SZ')
@@ -86,7 +87,7 @@ def _catalog_stats(settings, reference, expected, *, verify_express=False, throu
             raise EvidenceError("Catalog has unmatched eligible SH/SZ board rows")
         result = {**reference, "sessions": len(admitted), "first_session": admitted[0].isoformat(),
                   "last_session": admitted[-1].isoformat(), "bars": bars, "bounded": bounded, "notice_unbounded": notice,
-                  "ipo_unbounded": ipo, "rule_universe_rows": rules, "rule_universe_sessions": rule_sessions,
+                  "ipo_unbounded": ipo, "rule_derived_boards": rule_derived, "rule_universe_rows": rules, "rule_universe_sessions": rule_sessions,
                   "parquet_files": len(manifest["files"]), "duplicate_primary_keys": 0}
         if verify_express:
             result["express"] = _express_stats(db)
@@ -154,8 +155,10 @@ def _year_summary(settings, year, scopes, stored_calendar, refreshed):
     if summary["status"] == "accepted" and ref and not summary["blocked"] and summary["accepted_months"] == last.month:
         summary["catalog"] = _catalog_stats(settings, ref, expected, verify_express=True)
         actual = summary["catalog"]
-        if ((counts["sh_sz_daily_rows"], counts["sh_sz_matched_boards"], counts["sh_sz_verified_unbounded_rows"])
-                != (actual["bars"], actual["bounded"], actual["notice_unbounded"] + actual["ipo_unbounded"])):
+        if ((counts["sh_sz_daily_rows"], counts["sh_sz_matched_boards"], counts["sh_sz_verified_unbounded_rows"],
+             counts["sh_sz_rule_derived_boards"])
+                != (actual["bars"], actual["bounded"], actual["notice_unbounded"] + actual["ipo_unbounded"],
+                    actual["rule_derived_boards"])):
             raise EvidenceError(f"{year} annual board totals differ from the monthly audit")
     return summary
 
@@ -189,7 +192,9 @@ def _markdown(summaries, catalogs, refresh=None):
             continue
         express = cat["express"]
         derived = f"{express['derived']:,}/{express['rows']:,}（{express['derived']/express['rows']:.2%}）" if express["rows"] else "—"
-        lines.append(prefix + f"{tries} | {cat['bounded']:,}/{cat['bounded']:,}（100%） | "
+        proven = cat["rule_derived_boards"]
+        raw_detail = f"，其中 {proven:,} 条按交易所规则复原" if proven else ""
+        lines.append(prefix + f"{tries} | {cat['bounded']:,}/{cat['bounded']:,}（100%{raw_detail}） | "
                      f"{cat['notice_unbounded'] + cat['ipo_unbounded']:,} | {derived} | `{cat['snapshot']}` |")
     lines.extend(["", "## 逐项核验事件", "",
                   "事件明细及原始行 SHA-256 保存在关联的月度 JSON。摘牌日期取已归档交易所证券名录。", ""])
@@ -215,8 +220,10 @@ def _markdown(summaries, catalogs, refresh=None):
                 lines.append(f"- {event['old_code']} → {event['new_code']}，{event['effective_date']} 生效，"
                              f"涵盖 {event['switched_sessions']} 个代理池交易日。 {detail} [改码公告]({event['source_ref']})")
             ipo_sources = Counter()
+            rule_boards = []
             timed_halts = 0
             for day in month.get("session_issues", []):
+                rule_boards.extend(day.get("verified_rule_board_reconstructions", []))
                 timed_halts += len(day.get("observed_intraday_halts", []))
                 for event in day.get("ipo_unbounded_sessions", []):
                     code = event["ts_code"]
@@ -230,6 +237,10 @@ def _markdown(summaries, catalogs, refresh=None):
             for board, count in sorted(ipo_sources.items()):
                 lines.append(f"- {label} 注册制 `{board}` 新股无板价 {count} 条。 "
                              f"{detail} [交易所规则]({IPO_NOTICE[board]})")
+            if rule_boards:
+                source = rule_boards[0]["source_refs"][0]
+                lines.append(f"- {label} {len(rule_boards)} 条原始板价为供应商占位值。以前收、复权和交易所规定核验"
+                             f"双边限价，并标记为规则复原。 {detail} [上交所科创板交易特别规定]({source})")
             if timed_halts:
                 lines.append(f"- {label} 按原始时间字段归类的有成交盘中临停 {timed_halts} 条。 {detail} "
                              "[上交所停复牌制度](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20180806_10784917.shtml) · "

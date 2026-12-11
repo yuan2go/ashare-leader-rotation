@@ -12,6 +12,7 @@ import re
 from .config import SHANGHAI
 from .schemas import INDEX_CODES, MONTHLY_PROXY, OFFICIAL_MEMBERSHIP
 from .step1b_non_equity import verified_non_equity_name
+from .step1b_rule_boards import NO_BOARD_PAIR, reviewed_rule_boards
 from .step1b_source import (
     DAILY_APIS, INDEX_SIZE, Archive, Chunk, EvidenceError, Receipt, chunk, code_of, compact,
     calendar_chunk, daily_chunk, digest, month_windows, number, optional_day, paged_chunks, read_calendar, vendor_day,
@@ -433,7 +434,7 @@ def _registration_ipo_sessions(symbol: str, listed: date, calendar: tuple[date, 
 
 def _board_prices(row: dict) -> tuple[float | None, float | None]:
     up, down = number(row.get("up_limit")), number(row.get("down_limit"))
-    if (up, down) == (100_000, 0.01):
+    if (up, down) == NO_BOARD_PAIR:
         # The provider emits this exact pair on sessions without exchange price limits.
         # The session still needs independent evidence to qualify as unbounded.
         return None, None
@@ -739,6 +740,7 @@ def build_daily_rows(
     listings = _read_listings(archive, outputs, issues, intake)
     ipo_sessions = {code: sessions for code, listing in listings.items()
                     if (sessions := _registration_ipo_sessions(code, listing["list_date"], calendar))}
+    previous_sessions = dict(zip(calendar[1:], calendar[:-1], strict=True))
     full_market = ranking_anchor is not None
     name_leaves = shared_names
     if full_market and name_leaves is None:
@@ -766,6 +768,9 @@ def build_daily_rows(
         scoped = member_codes(today)
         cleanup = {}
         parts, records = _market_day(archive, day, scoped, full_market=full_market, audit=cleanup)
+        rule_boards = reviewed_rule_boards(archive, day, previous_sessions.get(day), records, ipo_sessions)
+        if rule_boards:
+            cleanup["verified_rule_board_reconstructions"] = list(rule_boards.values())
         audit = Counter()
         trading_codes = scoped
         verified_unbounded = {}
@@ -872,17 +877,27 @@ def build_daily_rows(
             elif not full_stop and symbol in scoped:
                 audit["missing_daily_basic"] += 1
             unbounded = symbol in verified_unbounded or symbol in ipo_unbounded
-            up, down = (None, None) if unbounded else _board_prices(records["stk_limit"].get(symbol, {}))
+            reconstructed = rule_boards.get(symbol)
+            if unbounded:
+                up, down = None, None
+            elif reconstructed:
+                up, down = reconstructed["up_limit"], reconstructed["down_limit"]
+            else:
+                up, down = _board_prices(records["stk_limit"].get(symbol, {}))
             bounded = up is not None
             outputs["daily_stk_limit"].append({**key,
                                                "up_limit": up,
                                                "down_limit": down,
                                                "limit_status": "unbounded" if unbounded else "bounded" if bounded else "missing",
                                                "limit_source": "exchange_ipo_rule" if symbol in ipo_unbounded
-                                               else "exchange_notice" if unbounded else "official" if bounded else None})
+                                               else "exchange_notice" if unbounded
+                                               else "derived_rule" if reconstructed
+                                               else "official" if bounded else None})
             if daily:
                 coverage["sh_sz_daily_rows"] += 1
                 coverage["sh_sz_matched_boards"] += int(bounded)
+                if reconstructed:
+                    coverage["sh_sz_rule_derived_boards"] += 1
                 if unbounded:
                     coverage["sh_sz_verified_unbounded_rows"] += 1
                 if symbol in ipo_unbounded:

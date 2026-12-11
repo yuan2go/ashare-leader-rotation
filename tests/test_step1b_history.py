@@ -7,7 +7,8 @@ from alpha_lake.config import Settings
 from alpha_lake.step1b import _publish_lake
 from alpha_lake.step1b_daily import _board_prices, _name_history
 from alpha_lake.step1b_non_equity import NON_EQUITY_NAMES
-from alpha_lake.step1b_source import Archive, EvidenceError, chunk, digest
+from alpha_lake.step1b_rule_boards import INCIDENTS, reviewed_rule_boards
+from alpha_lake.step1b_source import Archive, EvidenceError, chunk, compact, daily_chunk, digest
 
 
 def test_isolation_drops_future_listing_and_delisting_reference_fields(tmp_path):
@@ -79,3 +80,40 @@ def test_exact_provider_no_board_pair_is_not_a_bounded_market_receipt():
     assert _board_prices({"up_limit": 100_000.0, "down_limit": 0.01}) == (None, None)
     assert _board_prices({"up_limit": 60.79, "down_limit": 40.53}) == (60.79, 40.53)
     assert _board_prices({"up_limit": 10.0, "down_limit": 0.01}) == (10.0, 0.01)
+
+
+def test_star_rule_recovery_requires_exact_receipts_and_mature_listing(tmp_path, monkeypatch):
+    archive = Archive(tmp_path)
+    code = "688001.SH"
+    previous, current = date(2019, 10, 25), date(2019, 10, 28)
+    previous_key = {"ts_code": code, "trade_date": compact(previous)}
+    current_key = {"ts_code": code, "trade_date": compact(current)}
+    daily = {**current_key, "open": 11.12, "high": 11.24, "low": 10.91, "close": 11.2, "pre_close": 11.03, "vol": 50}
+    sentinel = {**current_key, "up_limit": 100_000, "down_limit": 0.01}
+    data = {"daily": [daily], "stk_limit": [sentinel], "stock_st": [], "suspend_d": [],
+            "adj_factor": [{**current_key, "adj_factor": 1}],
+            "previous_daily": [{**previous_key, "pre_close": 10.05, "close": 11.03}],
+            "previous_stk_limit": [{**previous_key, "up_limit": 12.06, "down_limit": 8.04}],
+            "previous_adj_factor": [{**previous_key, "adj_factor": 1}]}
+    receipts = {}
+    for key, rows in data.items():
+        day = previous if key.startswith("previous_") else current
+        part = daily_chunk(key.removeprefix("previous_"), day)
+        fields = part.fields.split(",")
+        reply = archive.save(part, status="ok" if rows else "empty", fields=fields,
+                             items=[[row.get(field) for field in fields] for row in rows])
+        receipts[key] = reply.response_sha256
+    inputs = {"daily": {code: next(archive.get(daily_chunk("daily", current)).rows())},
+              "stk_limit": {code: sentinel}}
+    incident = {"previous_session": previous.isoformat(), "symbols": [code], "receipts": receipts,
+                "source_refs": ["https://example.org/rule"]}
+    monkeypatch.setitem(INCIDENTS, current, incident)
+    assert reviewed_rule_boards(archive, previous, None, {}, {}) == {}
+    boards = reviewed_rule_boards(archive, current, previous, inputs, {code: (date(2019, 7, 22),)})
+    assert (boards[code]["up_limit"], boards[code]["down_limit"]) == (13.24, 8.82)
+    assert boards[code]["limit_sha256"] == digest(sentinel)
+    with pytest.raises(EvidenceError, match="inside the IPO"):
+        reviewed_rule_boards(archive, current, previous, inputs, {code: (current,)})
+    receipts["stk_limit"] = "a" * 64
+    with pytest.raises(EvidenceError, match="differs from its archived version"):
+        reviewed_rule_boards(archive, current, previous, inputs, {code: (date(2019, 7, 22),)})
