@@ -355,7 +355,7 @@ def open_snapshot_views(
     return connection, manifest
 
 
-def combine_snapshots(destination: Path, roots: list[Path]) -> dict:
+def combine_snapshots(destination: Path, roots: list[Path], *, physical_copy: bool = False) -> dict:
     """Build a verified catalog from immutable month or year snapshots."""
     if not roots:
         raise SnapshotError("A combined snapshot needs at least one verified input")
@@ -378,10 +378,13 @@ def combine_snapshots(destination: Path, roots: list[Path]) -> dict:
                 if len(paths) == 1:
                     output = candidate / partition / "part-000.parquet"
                     output.parent.mkdir(parents=True, exist_ok=True)
-                    try:
-                        os.link(paths[0], output)
-                    except OSError:
+                    if physical_copy:
                         shutil.copyfile(paths[0], output)
+                    else:
+                        try:
+                            os.link(paths[0], output)
+                        except OSError:
+                            shutil.copyfile(paths[0], output)
                     continue
                 _read_dataset(db, dataset, [str(path) for path in paths]).create_view("parts", replace=True)
                 sql = ("SELECT trade_date, bool_or(in_snapshot_window) AS in_snapshot_window FROM parts "

@@ -4,6 +4,7 @@ import argparse
 from collections import Counter
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
+from dataclasses import replace
 from functools import partial
 import json
 import math
@@ -22,8 +23,8 @@ from .step1b import _local_path, _write_report, acceptance, lake_plan
 from .step1b_daily import daily_requests, listing_chunks, membership_chunks, namechange_chunks
 from .step1b_events import quarterly_requests, report_periods
 from .step1b_source import (
-    DAILY_APIS, MAX_REQUESTS, Archive, EvidenceError, calendar_chunk, daily_chunk,
-    days, digest, fetch_chunks, month_windows, read_calendar,
+    DAILY_APIS, MAX_REQUESTS, Archive, EvidenceError, calendar_chunk, chunk, compact, daily_chunk,
+    days, digest, fetch_chunks, month_windows, read_calendar, vendor_day,
 )
 
 CALENDAR_SPANS = ((date(2015, 5, 1), date(2015, 10, 31)), (date(2015, 11, 1), date(2026, 12, 31)))
@@ -31,6 +32,8 @@ STATE_VERSION = 1
 PAUSED = 75
 RESUMABLE_STOPS = {"budget_exhausted", "offline_missing_receipts", "rate_limited",
                    "transport_error", "upstream_unavailable"}
+EARLY_EXPRESS_PERIODS = report_periods(date(2016, 12, 31))
+MONTH_FORMAT = re.compile(r"20(?:1[6-9]|2[0-6])-(?:0[1-9]|1[0-2])")
 
 
 def _atomic_json(path: Path, value: dict) -> None:
@@ -100,12 +103,16 @@ def _pending(archive: Archive, parts) -> list:
     return [part for part in dict.fromkeys(parts) if archive.get(part) is None]
 
 
-def _published(settings: Settings, label: str, references: list[dict]) -> dict:
+def _published(settings: Settings, label: str, references: list[dict], *, physical_copy: bool = False) -> dict:
     ids = [ref["snapshot_id"] for ref in references]
     directory = settings.lake_root / "step1b_catalogs"
-    destination = _local_path(settings, directory / f"{label}-{digest(ids)[:16]}")
+    identity = {"physical_copy": True, "inputs": ids} if physical_copy else ids
+    destination = _local_path(settings, directory / f"{label}-{digest(identity)[:16]}")
     roots = [_local_path(settings, settings.root / ref["snapshot"]) for ref in references]
-    manifest = combine_snapshots(destination, roots)
+    if any(verify_snapshot_manifest(root)["snapshot_id"] != ref["snapshot_id"]
+           for root, ref in zip(roots, references, strict=True)):
+        raise EvidenceError("Catalog input manifest differs from its acceptance record")
+    manifest = combine_snapshots(destination, roots, physical_copy=physical_copy)
     return {"snapshot": destination.relative_to(settings.root).as_posix(),
             "snapshot_id": manifest["snapshot_id"], "inputs": ids, "parquet_files": len(manifest["files"])}
 
@@ -121,6 +128,61 @@ def _record_candidates(settings: Settings, first: date, result: dict) -> int:
         row["trade_date"], row["code_with_boards"], row["code_without_boards"],
     ))})
     return len(candidates)
+
+
+def _record_month_block(settings: Settings, month: str, block: dict | None) -> None:
+    name = "backfill_blocked_months"
+    path = _local_path(settings, settings.reports_dir / f"{name}.json")
+    previous = json.loads(path.read_bytes())["months"] if path.exists() else {}
+    if block is not None:
+        previous[month] = block
+    elif previous.pop(month, None) is None:
+        return
+    _write_report(settings, name, {"months": dict(sorted(previous.items()))})
+
+
+def _accepted_months(settings: Settings, first: date, last: date) -> list[dict]:
+    refs = []
+    for lower, upper in month_windows(first, last):
+        name = f"step1b_backfill_month_{lower:%Y-%m}"
+        path = _local_path(settings, settings.reports_dir / f"{name}.json")
+        if not path.is_file():
+            raise EvidenceError(f"{lower:%Y-%m} has no monthly acceptance")
+        report = json.loads(path.read_bytes())
+        if (report["status"] != "accepted" or report["blocking_issues"] or report["first"] != lower.isoformat()
+                or report["last"] != upper.isoformat() or not report["snapshot_id"]):
+            raise EvidenceError(f"{lower:%Y-%m} has no verified monthly snapshot")
+        refs.append({key: report[key] for key in ("snapshot", "snapshot_id")})
+    return refs
+
+
+def _refresh_early_express(settings: Settings, archive: Archive, *, budget: int, rate: float,
+                           fetch: bool) -> tuple[int, dict]:
+    roots = [chunk("express_vip", period=compact(period)) for period in EARLY_EXPRESS_PERIODS]
+    # An explicit full-field identity disables fallback to the immutable legacy receipts.
+    parts = [replace(root, fields_override=root.fields) for root in roots]
+    result = (fetch_chunks(archive, lambda: parts, settings, min(budget, len(parts)),
+                           before_request=_throttle(rate), stop_on_transport_error=True)
+              if fetch and _pending(archive, parts) else {"market_http_requests": 0})
+    observations = {}
+    required = {"ts_code", "ann_date", "end_date", "n_income", "yoy_net_profit", "yoy_dedu_np"}
+    for period, part in zip(EARLY_EXPRESS_PERIODS, parts, strict=True):
+        receipt = archive.get(part)
+        if receipt is None:
+            continue
+        if (not receipt.usable or not receipt.items or not required.issubset(receipt.fields)
+                or any(vendor_day(row["end_date"]) != period for row in receipt.rows())):
+            raise EvidenceError(f"Early express receipt for {period} is incomplete or outside its report period")
+        observations[period.isoformat()] = {"request_sha256": part.key, "response_sha256": receipt.response_sha256,
+                                           "rows": len(receipt.items)}
+    summary = {"market_http_requests": result["market_http_requests"], "periods": observations,
+               "stop_reason": result.get("stop_reason")}
+    _write_report(settings, "step1b_early_express_refresh", summary)
+    if len(observations) == len(parts):
+        return 0, summary
+    if result.get("stop_reason") and result["stop_reason"] not in RESUMABLE_STOPS:
+        return 2, summary
+    return PAUSED, summary
 
 
 def _completed_windows(first: date, end: date, as_of: date) -> list[tuple[date, date]]:
@@ -163,7 +225,7 @@ def estimate(archive: Archive, windows: list[tuple[date, date]], names_through: 
 
 def run(
     settings: Settings, first: date, end: date, as_of: date | None, archive_name: str, budget: int,
-    rate: float, *, fetch: bool, resume: bool, session=None,
+    rate: float, *, fetch: bool, resume: bool, continue_on_month_block: bool = False, session=None,
 ) -> tuple[int, dict]:
     scope = _scope(first, end, archive_name)
     state_dir = _local_path(settings, settings.raw_root / "step1b" / "backfill_state")
@@ -190,13 +252,14 @@ def run(
         windows = _completed_windows(first, end, as_of)
         if not windows:
             raise EvidenceError("There are no completed natural months by the as-of date")
-        completed_horizon = _completed_windows(first, date(end.year, 12, 31), as_of)[-1][1]
-        fiscal_horizon = min(date(end.year, 12, 31), as_of - timedelta(days=1))
-        periods = report_periods(fiscal_horizon)
+        completed_horizon = windows[-1][1] if first.month == 1 else _completed_windows(
+            first, date(end.year, 12, 31), as_of)[-1][1]
+        periods = report_periods(completed_horizon)
         before_request = _throttle(rate)
         remaining = budget
         starting_attempts = state["total_market_http_attempts"]
         state["last_batch_sizes"] = []
+        blocked = state.setdefault("blocked_months", {})
         state["deferred_months"] = [lo.strftime("%Y-%m") for lo, hi in month_windows(first, end) if hi >= as_of]
         state.pop("error_type", None)
         state.pop("evidence_error", None)
@@ -261,18 +324,37 @@ def run(
                     archive = Archive(archive_path, settings.tushare_token)
                     planner = partial(lake_plan, archive, lower, upper, (), MONTHLY_PROXY,
                                       calendar_override=calendar, shared_names=names, periods=periods)
-                    reason = collect(archive, lambda: planner().chunks)
-                    if reason:
-                        return finish("paused" if reason in RESUMABLE_STOPS else "blocked", reason)
-                    result = acceptance(archive, planner(), settings, lower, upper, ())
+                    report = f"step1b_backfill_month_{month}"
+                    try:
+                        reason = collect(archive, lambda: planner().chunks)
+                        if reason:
+                            return finish("paused" if reason in RESUMABLE_STOPS else "blocked", reason)
+                        result = acceptance(archive, planner(), settings, lower, upper, ())
+                    except EvidenceError as error:
+                        if not continue_on_month_block:
+                            raise
+                        message = str(error)
+                        if settings.tushare_token:
+                            message = message.replace(settings.tushare_token, "[redacted]")
+                        result = {"status": "blocked", "first": lower.isoformat(), "last": upper.isoformat(),
+                                  "blocking_issues": {"evidence_error": 1}, "evidence_error": message}
                     candidates = _record_candidates(settings, lower, result)
                     result["unverified_code_change_candidates"] = candidates
-                    report = f"step1b_backfill_month_{month}"
                     _write_report(settings, report, result)
                     if candidates:
                         print(f"{month}: {candidates} unverified code-change candidates", flush=True)
                     if result["status"] != "accepted":
+                        blocked[month] = {"report": f"{report}.json", "blocking_issues": result["blocking_issues"]}
+                        if "evidence_error" in result:
+                            blocked[month]["evidence_error"] = result["evidence_error"]
+                        _record_month_block(settings, month, blocked[month])
+                        _atomic_json(checkpoint, state)
+                        print(f"{month}: blocked ({', '.join(result['blocking_issues'])})", flush=True)
+                        if continue_on_month_block:
+                            continue
                         return finish("blocked", "monthly_acceptance_failed")
+                    blocked.pop(month, None)
+                    _record_month_block(settings, month, None)
                     state["months"][month] = {key: result[key] for key in ("snapshot", "snapshot_id")}
                     state["months"][month]["report"] = f"{report}.json"
                     _atomic_json(checkpoint, state)
@@ -284,9 +366,12 @@ def run(
                     state["years"][year_key] = _published(settings, year_key, [state["months"][key] for key in months])
                     _write_report(settings, f"step1b_backfill_year_{year}", state["years"][year_key])
                     _atomic_json(checkpoint, state)
-            references = list(state["years"].values()) + [
-                ref for month, ref in state["months"].items() if month[:4] not in state["years"]
+            if blocked:
+                return finish("blocked", "unresolved_months")
+            references = sorted(state["years"].items()) + [
+                (month, ref) for month, ref in state["months"].items() if month[:4] not in state["years"]
             ]
+            references = [ref for _, ref in sorted(references)]
             if len(references) > 1:
                 state["catalog"] = _published(settings, f"{first}-{windows[-1][1]}", references)
             else:
@@ -313,12 +398,19 @@ def main(argv: list[str] | None = None, *, settings: Settings | None = None) -> 
     parser.add_argument("--start-year", type=int, default=2016)
     parser.add_argument("--end-year", type=int, default=2026)
     parser.add_argument("--month", help="Restrict the run to YYYY-MM")
+    parser.add_argument("--through-month", help="Include closed months up to YYYY-MM within the selected years")
     parser.add_argument("--as-of", type=date.fromisoformat, help="Only admit completed months before this date")
     parser.add_argument("--archive", default="v1")
     parser.add_argument("--max-requests", type=int, default=500)
     parser.add_argument("--rate-limit-sec", type=float, default=0.35)
     parser.add_argument("--fetch", action="store_true", help="Allow market HTTP up to the invocation budget")
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--continue-on-month-block", action="store_true",
+                        help="Record monthly evidence failures and collect the remaining months")
+    parser.add_argument("--refresh-express-periods", action="store_true",
+                        help="Fetch the five full-field 2015/2016 express_vip report periods explicitly")
+    parser.add_argument("--combine-months", nargs=2, metavar=("FIRST", "LAST"),
+                        help="Build a physically independent offline catalog from accepted months YYYY-MM")
     parser.add_argument("--estimate", action="store_true", help="Count outstanding base requests offline")
     parser.add_argument("--compare-legacy", action="store_true", help="January 2016 offline reconciliation from archived receipts")
     args = parser.parse_args(argv)
@@ -329,18 +421,44 @@ def main(argv: list[str] | None = None, *, settings: Settings | None = None) -> 
     if args.max_requests < 1 or not math.isfinite(args.rate_limit_sec) or args.rate_limit_sec < 0:
         parser.error("Invalid request budget or minimum interval")
     first, end = date(args.start_year, 1, 1), date(args.end_year, 12, 31)
-    if args.month:
-        if not re.fullmatch(r"20(?:1[6-9]|2[0-6])-(?:0[1-9]|1[0-2])", args.month):
+    if args.month and args.through_month:
+        parser.error("--month and --through-month are mutually exclusive")
+    for month in (args.month, args.through_month, *(args.combine_months or ())):
+        if month is not None and not MONTH_FORMAT.fullmatch(month):
             parser.error("Month must be YYYY-MM within 2016..2026")
+    if args.month:
         first = date.fromisoformat(f"{args.month}-01")
         end = next(month_windows(first, first))[1]
-    if (args.estimate or args.compare_legacy) and args.fetch:
-        parser.error("Estimates and legacy reconciliation are offline")
+    if args.through_month:
+        terminal = date.fromisoformat(f"{args.through_month}-01")
+        if not first <= terminal <= end:
+            parser.error("--through-month must be within --start-year and --end-year")
+        end = next(month_windows(terminal, terminal))[1]
+    if sum(bool(option) for option in (args.estimate, args.compare_legacy, args.combine_months,
+                                       args.refresh_express_periods)) > 1:
+        parser.error("Choose one estimate, reconciliation, catalog build or express refresh")
+    if (args.estimate or args.compare_legacy or args.combine_months) and args.fetch:
+        parser.error("Estimates, legacy reconciliation and catalog builds are offline")
     if args.compare_legacy and args.month != "2016-01":
         parser.error("Legacy reconciliation requires --month 2016-01")
     try:
         settings = settings or load_settings()
         archive = Archive(_local_path(settings, settings.raw_root / "step1b" / args.archive), settings.tushare_token)
+        if args.combine_months:
+            lower, upper = [date.fromisoformat(f"{value}-01") for value in args.combine_months]
+            if upper < lower:
+                raise EvidenceError("Catalog months must be ordered")
+            last = next(month_windows(upper, upper))[1]
+            reference = _published(settings, f"{lower}-{last}", _accepted_months(settings, lower, last), physical_copy=True)
+            print(json.dumps(reference, ensure_ascii=False), flush=True)
+            return 0
+        if args.refresh_express_periods:
+            state_dir = _local_path(settings, settings.raw_root / "step1b" / "backfill_state")
+            with _run_lock(state_dir / "collector.lock"):
+                code, refreshed = _refresh_early_express(settings, archive, budget=args.max_requests,
+                                                         rate=args.rate_limit_sec, fetch=args.fetch)
+            print(json.dumps(refreshed, ensure_ascii=False), flush=True)
+            return code
         if args.compare_legacy:
             from .step1b_reconcile import compare_january
 
@@ -353,13 +471,14 @@ def main(argv: list[str] | None = None, *, settings: Settings | None = None) -> 
             windows = _completed_windows(first, end, as_of)
             if not windows:
                 raise EvidenceError("There are no completed months to estimate")
-            horizon = min(date(end.year, 12, 31), as_of - timedelta(days=1))
-            names_through = _completed_windows(first, date(end.year, 12, 31), as_of)[-1][1]
-            result = estimate(archive, windows, names_through, report_periods(horizon))
+            names_through = windows[-1][1] if first.month == 1 else _completed_windows(
+                first, date(end.year, 12, 31), as_of)[-1][1]
+            result = estimate(archive, windows, names_through, report_periods(names_through))
             print(json.dumps(result, ensure_ascii=False), flush=True)
             return 0
         return run(settings, first, end, args.as_of, args.archive, args.max_requests,
-                   args.rate_limit_sec, fetch=args.fetch, resume=args.resume)[0]
+                   args.rate_limit_sec, fetch=args.fetch, resume=args.resume,
+                   continue_on_month_block=args.continue_on_month_block)[0]
     except (ValueError, OSError) as error:
         message = str(error) if isinstance(error, EvidenceError) else type(error).__name__
         if settings and settings.tushare_token:

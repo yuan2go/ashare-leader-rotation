@@ -215,7 +215,7 @@ def validate_table(dataset: str, table: pa.Table) -> None:
     elif dataset == "daily_stk_limit":
         _require(_is_one_of(table["limit_status"], ("bounded", "unbounded", "missing")), "Unknown daily limit status")
         _require(pc.or_(pc.is_null(table["limit_source"]),
-                        _is_one_of(table["limit_source"], ("official", "derived_rule", "exchange_notice"))),
+                        _is_one_of(table["limit_source"], ("official", "derived_rule", "exchange_notice", "exchange_ipo_rule"))),
                  "Unknown daily limit source")
         bounded = pc.equal(table["limit_status"], "bounded")
         unbounded = pc.equal(table["limit_status"], "unbounded")
@@ -224,8 +224,8 @@ def validate_table(dataset: str, table: pa.Table) -> None:
         _require(pc.if_else(bounded, pc.and_(bounds, pc.is_valid(table["limit_source"])), True), "Invalid bounded limits")
         _require(pc.if_else(unbounded, pc.and_(both_null, pc.is_valid(table["limit_source"])), True),
                  "Unbounded limits require positive evidence and null prices")
-        _require(pc.if_else(_is_one_of(table["limit_source"], ("exchange_notice",)), unbounded, True),
-                 "Exchange notices in this table identify verified unbounded sessions")
+        _require(pc.if_else(_is_one_of(table["limit_source"], ("exchange_notice", "exchange_ipo_rule")), unbounded, True),
+                 "Exchange evidence in this table identifies verified unbounded sessions")
     elif dataset == "raw_daily_bars":
         for column in (*OHLC, "pre_close", "adj_factor"):
             _require(pc.or_kleene(pc.and_(table["is_suspended"], pc.is_null(table[column])),

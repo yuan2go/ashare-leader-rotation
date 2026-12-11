@@ -167,6 +167,7 @@ def acceptance(
     if plan.membership:
         daily, daily_issues, day_counts, intake = build_daily_rows(
             archive, plan.membership, ranking_anchor=plan.ranking_anchor, shared_names=plan.shared_names,
+            calendar=plan.rule_calendar or plan.calendar,
         )
         event, event_issues, event_excluded = build_event_rows(
             event_archive or archive, plan.event_leaves, plan.membership, plan.calendar,
@@ -213,7 +214,7 @@ def acceptance(
             daily_count, matched_count, unbounded_count = db.execute("""
                 SELECT count(*), count(*) FILTER (WHERE limits.limit_status = 'bounded'),
                        count(*) FILTER (WHERE limits.limit_status = 'unbounded'
-                                        AND limits.limit_source = 'exchange_notice')
+                                        AND limits.limit_source IN ('exchange_notice', 'exchange_ipo_rule'))
                 FROM raw_daily_bars bars LEFT JOIN daily_stk_limit limits USING (ts_code, trade_date)
                 WHERE NOT bars.is_suspended AND right(bars.ts_code, 3) IN ('.SH', '.SZ')
             """).fetchone()

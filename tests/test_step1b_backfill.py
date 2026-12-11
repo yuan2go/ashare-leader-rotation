@@ -1,8 +1,10 @@
 """Offline coverage for quarterly requests, replay and the backfill coordinator."""
 
 from datetime import date
+from dataclasses import replace
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -14,10 +16,13 @@ from alpha_lake.config import Settings
 from alpha_lake.step1b import _publish_lake
 from alpha_lake.step1b_backfill import PAUSED, run
 from alpha_lake.step1b_daily import (
-    CODE_CHANGES, _canonicalize_suspension_codes, _market_symbols, code_change_candidates, suspension_conflict,
+    CODE_CHANGES, LaggedMembership, _canonicalize_suspension_codes, _market_symbols, _registration_ipo_sessions,
+    build_daily_rows, code_change_candidates, suspension_conflict,
 )
 from alpha_lake.step1b_events import _normalize_values, build_event_rows, quarterly_requests
-from alpha_lake.step1b_source import Archive, EvidenceError, Receipt, chunk, digest
+from alpha_lake.step1b_source import (
+    LEGACY_EXPRESS_FIELDS, Archive, EvidenceError, Receipt, chunk, compact, daily_chunk, days, digest,
+)
 
 A, B, C = "000001.SZ", "000002.SZ", "000003.SZ"
 JAN = date(2016, 1, 4)
@@ -147,6 +152,147 @@ def test_resume_spans_probe_batches_without_replaying_receipts(tmp_path, monkeyp
     assert len(queries) == len(set(queries)) == 38
     checkpoint, = (tmp_path / "data" / "raw" / "step1b" / "backfill_state").glob("*.json")
     assert json.loads(checkpoint.read_bytes())["total_market_http_attempts"] == 38
+
+
+def test_through_month_never_plans_december(tmp_path, monkeypatch):
+    args = []
+
+    def fake_run(settings, first, end, as_of, *rest, **options):
+        args.append((first, end, as_of, options))
+        return PAUSED, {}
+
+    monkeypatch.setattr(step1b_backfill, "run", fake_run)
+    status = step1b_backfill.main(["--start-year", "2026", "--end-year", "2026", "--through-month", "2026-11",
+                                  "--as-of", "2026-12-11", "--continue-on-month-block"], settings=Settings(tmp_path))
+    assert status == PAUSED
+    first, end, as_of, options = args.pop()
+    assert (first, end) == (date(2026, 1, 1), date(2026, 11, 30))
+    assert options["continue_on_month_block"]
+    windows = step1b_backfill._completed_windows(first, end, as_of)
+    assert len(windows) == 11 and windows[-1][0] == date(2026, 11, 1)
+
+
+def test_month_block_continues_and_resume_retries_only_the_block(tmp_path, monkeypatch):
+    settings = Settings(tmp_path)
+    calls = []
+    failing = {1}
+    monkeypatch.setattr(step1b_backfill, "_shared", lambda *args: ([], []))
+    monkeypatch.setattr(step1b_backfill, "_calendar", lambda *args: CALENDAR)
+    monkeypatch.setattr(step1b_backfill, "quarterly_requests",
+                        lambda *args: ([], [SimpleNamespace(verified_page=True)]))
+    monkeypatch.setattr(step1b_backfill, "listing_chunks", lambda *args: ([], []))
+
+    def plan(archive, first, *args, **kwargs):
+        if first.month in failing:
+            calls.append(first.month)
+            raise EvidenceError("A monthly receipt failed verification")
+        return SimpleNamespace(chunks=[])
+
+    def accept(archive, plan, settings, first, last, releases):
+        calls.append(first.month)
+        root, snapshot_id = _publish_lake(settings, first, last, {
+            "trading_sessions": [{"trade_date": first, "in_snapshot_window": True}],
+        }, ())
+        return {"status": "accepted", "first": first.isoformat(), "last": last.isoformat(),
+                "snapshot": root, "snapshot_id": snapshot_id, "verified_dual_index_sessions": 1, "blocking_issues": {}}
+
+    monkeypatch.setattr(step1b_backfill, "lake_plan", plan)
+    monkeypatch.setattr(step1b_backfill, "acceptance", accept)
+    params = (settings, date(2016, 1, 1), date(2016, 2, 29), date(2017, 1, 1), "v1", 1000, 0)
+    code, state = run(*params, fetch=False, resume=False, continue_on_month_block=True)
+    block_path = settings.reports_dir / "backfill_blocked_months.json"
+    assert code == 2 and calls == [1, 2]
+    assert state["stop_reason"] == "unresolved_months" and list(state["months"]) == ["2016-02"]
+    assert json.loads(block_path.read_bytes())["months"]["2016-01"]["evidence_error"] == "A monthly receipt failed verification"
+    assert "catalog" not in state
+    calls.clear()
+    failing.clear()
+    code, state = run(*params, fetch=False, resume=True, continue_on_month_block=True)
+    assert code == 0 and calls == [1] and state["last_run_market_http_requests"] == 0
+    assert sorted(state["months"]) == ["2016-01", "2016-02"]
+    assert json.loads(block_path.read_bytes()) == {"months": {}}
+    assert step1b_backfill.main(["--combine-months", "2016-01", "2016-02"], settings=settings) == 0
+    combined, = [p for p in (settings.lake_root / "step1b_catalogs").iterdir()
+                 if p.name != Path(state["catalog"]["snapshot"]).name]
+    source = settings.root / state["months"]["2016-01"]["snapshot"]
+    for part in source.rglob("*.parquet"):
+        assert not part.samefile(combined / part.relative_to(source))
+
+
+def test_early_express_refresh_archives_full_fields_alongside_legacy(tmp_path, monkeypatch):
+    settings = Settings(tmp_path)
+    archive = Archive(settings.raw_root)
+    for period in step1b_backfill.EARLY_EXPRESS_PERIODS:
+        line = {"ts_code": A, "ann_date": "20170301", "end_date": compact(period), "n_income": 3}
+        legacy = replace(chunk("express_vip", period=compact(period)), fields_override=LEGACY_EXPRESS_FIELDS)
+        save(archive, legacy, [line])
+    status, before = step1b_backfill._refresh_early_express(settings, archive, budget=5, rate=0, fetch=False)
+    assert status == PAUSED and before["periods"] == {}
+
+    def fetch(source, planner, configured, maximum, **kwargs):
+        parts = list(planner())
+        assert len(parts) == maximum == 5
+        for part in parts:
+            assert part.api == "express_vip" and source.get(part) is None
+            save(source, part, [{"ts_code": A, "ann_date": "20170301", "end_date": dict(part.args)["period"],
+                                 "n_income": 3, "yoy_net_profit": 2}])
+        return {"market_http_requests": len(parts)}
+
+    monkeypatch.setattr(step1b_backfill, "fetch_chunks", fetch)
+    status, after = step1b_backfill._refresh_early_express(settings, archive, budget=5, rate=0, fetch=True)
+    assert status == 0 and after["market_http_requests"] == 5 and len(list(settings.raw_root.glob("*.json"))) == 10
+    status, again = step1b_backfill._refresh_early_express(settings, archive, budget=5, rate=0, fetch=True)
+    assert status == 0 and again["market_http_requests"] == 0 and again["periods"] == after["periods"]
+
+
+@pytest.mark.parametrize(("code", "first"), [
+    ("688001.SH", date(2019, 7, 22)), ("300001.SZ", date(2020, 8, 24)),
+    ("301001.SZ", date(2020, 8, 24)), ("600001.SH", date(2023, 4, 10)), ("001001.SZ", date(2023, 4, 10)),
+])
+def test_registration_ipo_uses_five_exchange_sessions(code, first):
+    calendar = tuple(day for day in days(first, first.replace(day=28)) if day.weekday() < 5)
+    assert len(calendar) >= 5
+    assert _registration_ipo_sessions(code, first, calendar) == calendar[:5]
+    assert _registration_ipo_sessions(code, first, calendar[1:]) == ()
+    assert _registration_ipo_sessions("002001.SZ", JAN, (JAN, FEB)) == ()
+
+
+def test_ipo_fifth_sixth_and_partial_vs_full_halt_in_admission(tmp_path):
+    archive = Archive(tmp_path)
+    first, fifth, sixth = (date(2020, 8, n) for n in (24, 28, 31))
+    calendar = tuple(day for day in days(first, sixth) if day.weekday() < 5)
+    code, partial, full = "300001.SZ", "000010.SZ", "000011.SZ"
+    for status in ("L", "D", "P"):
+        save(archive, chunk("stock_basic", list_status=status), [
+            {"ts_code": s, "symbol": s[:6], "exchange": "SZSE", "market": "创业板", "list_status": "L",
+             "name": "样本", "list_date": compact(first if s == code else JAN)}
+            for s in (code, partial, full) if status == "L"
+        ])
+    for day in (fifth, sixth):
+        rows = [{"ts_code": s, "trade_date": compact(day)} for s in (code, partial, full)]
+        save(archive, daily_chunk("daily", day), [{**r, "open": 10, "high": 11, "low": 9, "close": 10,
+                                                  "pre_close": 10, "vol": 20, "amount": 40} for r in rows])
+        save(archive, daily_chunk("daily_basic", day), [{**r, "total_mv": 20} for r in rows])
+        save(archive, daily_chunk("adj_factor", day), [{**r, "adj_factor": 1} for r in rows])
+        save(archive, daily_chunk("stk_limit", day), [{**r, "up_limit": 11, "down_limit": 9} for r in rows[1:]])
+        save(archive, daily_chunk("suspend_d", day), [
+            {**rows[1], "suspend_type": "S", "suspend_timing": "09:30-10:00"},
+            {**rows[2], "suspend_type": "S", "suspend_timing": "全天停牌"},
+        ])
+    release = LaggedMembership(date(2020, 7, 31), "a" * 64, 3)
+    members = {day: {"000905.SH": (release, dict.fromkeys((code, partial, full), 1.0))} for day in (fifth, sixth)}
+    outputs, issues, audit, _ = build_daily_rows(archive, members, calendar=calendar)
+    assert issues["missing_board_for_active_member"] == 1 and issues["conflicting_suspension_and_bar"] == 2
+    assert audit[0]["ipo_unbounded_sessions"][0]["listing_session"] == 5
+    assert audit[1]["missing_boards"][0]["ts_code"] == code and "ipo_unbounded_sessions" not in audit[1]
+    assert audit[0]["observed_intraday_halts"][0]["suspended_at_open"] is True
+    assert audit[0]["unverified_suspension_conflict_codes"] == [full]
+    limits = {(r["trade_date"], r["ts_code"]): r for r in outputs["daily_stk_limit"]}
+    assert limits[fifth, code]["limit_source"] == "exchange_ipo_rule"
+    assert limits[fifth, code]["limit_status"] == "unbounded"
+    assert limits[sixth, code]["limit_status"] == "missing"
+    assert any(r["trade_date"] == fifth and r["ts_code"] == partial and not r["is_suspended"]
+               for r in outputs["raw_daily_bars"])
 
 
 @pytest.mark.parametrize(("failure", "reason"), [
