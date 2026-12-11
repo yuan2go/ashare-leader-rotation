@@ -14,7 +14,8 @@ EVENT_TABLES = ("events_forecast", "events_express", "events_disclosure")
 
 
 class Market:
-    def __init__(self, sessions, rows, index_pool, rule_pool=None, events=(), manifest=None, calendar=None):
+    def __init__(self, sessions, rows, index_pool, rule_pool=None, events=(), manifest=None, calendar=None, *,
+                 delist_dates=None):
         self.sessions = tuple(sessions)
         self.calendar = self.sessions if calendar is None else tuple(calendar)
         self.index = pd.DatetimeIndex(self.sessions, name="trade_date")
@@ -22,6 +23,7 @@ class Market:
         self.rule_pool = rule_pool or {}
         self.events = tuple(events)
         self.manifest = manifest
+        self.delist_dates = dict(delist_dates or {})
         self.codes = pd.Index(sorted(rows["ts_code"].unique()), name="ts_code")
         rows["trade_date"] = pd.to_datetime(rows["trade_date"])
         self.rows = rows.set_index(["trade_date", "ts_code"]).sort_index()
@@ -89,6 +91,10 @@ def read_market(root: Path, *, through: date | None, universe: str, include_even
                 raise ValueError("The snapshot has no usable prior month-end rule-pool ranks")
             pool_queries += " UNION SELECT ts_code FROM v_rule_mid_small_universe"
         db.execute("CREATE TEMP TABLE step2_symbols AS SELECT DISTINCT ts_code FROM (" + pool_queries + ")")
+        delist_dates = dict(db.execute("""
+            SELECT ts_code, delist_date FROM instruments_all JOIN step2_symbols USING (ts_code)
+            WHERE delist_date <= ?
+        """, (sessions[-1],)).fetchall())
         rows = db.sql("""
             WITH cal AS (
                 SELECT *, lag(trade_date, 120) OVER (ORDER BY trade_date) AS listing_cutoff
@@ -99,7 +105,7 @@ def read_market(root: Path, *, through: date | None, universe: str, include_even
                    coalesce(l.limit_status, 'missing') AS limit_status, l.up_limit, l.down_limit,
                    coalesce(s.is_st, true) AS is_st,
                    coalesce(i.list_date <= c.listing_cutoff AND
-                            (i.delist_date IS NULL OR i.delist_date >= b.trade_date), false) AS listed_120
+                            (i.delist_date IS NULL OR b.trade_date < i.delist_date), false) AS listed_120
             FROM raw_daily_bars b JOIN step2_symbols USING (ts_code)
             JOIN cal c USING (trade_date)
             LEFT JOIN daily_basic d USING (ts_code, trade_date)
@@ -122,7 +128,8 @@ def read_market(root: Path, *, through: date | None, universe: str, include_even
                         FROM trading_sessions WHERE in_snapshot_window)
                 """)
                 events.extend(dict(zip(relation.columns, row)) for row in relation.fetchall())
-    return Market(sessions, rows, index_pool, rule_pool, events, manifest, [day for day, _ in calendar])
+    return Market(sessions, rows, index_pool, rule_pool, events, manifest, [day for day, _ in calendar],
+                  delist_dates=delist_dates)
 
 
 def benchmark(market):

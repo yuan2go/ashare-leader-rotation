@@ -115,7 +115,7 @@ class Engine:
     """Each sleeve owns its cash. Positions and open orders use physical shares."""
 
     def __init__(self, sessions, get_bar, *, capital=450_000, sleeves=("portfolio",),
-                 scenario="primary", weight_cap=0.10, unfunded_sleeves=()):
+                 scenario="primary", weight_cap=0.10, unfunded_sleeves=(), delist_dates=None):
         funded = tuple(sleeve for sleeve in sleeves if sleeve not in unfunded_sleeves)
         if not funded or len(set(sleeves)) != len(sleeves) or set(unfunded_sleeves) - set(sleeves):
             raise ValueError("Unique sleeves are required")
@@ -123,6 +123,7 @@ class Engine:
         if self.sessions != tuple(sorted(set(self.sessions))):
             raise ValueError("Sessions must be strictly increasing")
         self.get_bar = get_bar
+        self.delist_dates = dict(delist_dates or {})
         self.capital = money(D(str(capital)))
         self.weight_cap = D(str(weight_cap))
         if self.capital <= 0 or not 0 < self.weight_cap <= 1:
@@ -137,6 +138,7 @@ class Engine:
         self.fills = []
         self.orders = []
         self.cash_transfers = []
+        self.delist_settlements = []
         self.ledger = []
         self.contribution = defaultdict(Decimal)
         self.offset = -1
@@ -167,8 +169,38 @@ class Engine:
         self._closed = False
         self._bars = {}
         self._flows = defaultdict(Decimal)
+        self._settle_delistings()
         self._mark("open")
         self._retry_exits()
+
+    def _settle_delistings(self):
+        day = self.sessions[self.offset]
+        for sleeve, holdings in self.positions.items():
+            for code in sorted(holdings.keys() & self.delist_dates.keys()):
+                delisted = self.delist_dates[code]
+                if day < delisted:
+                    continue
+                position = holdings.pop(code)
+                reference_day, raw, factor = None, None, None
+                for previous in reversed(self.sessions[:self.offset]):
+                    bar = self.get_bar(previous, code)
+                    if bar is None or bar.suspended:
+                        continue
+                    close, adjusted = price(bar.close), price(bar.adj_factor)
+                    if close is not None and adjusted is not None:
+                        reference_day, raw, factor = previous, close, adjusted
+                        position.mark(raw, factor)
+                        break
+                proceeds = position.value
+                self.cash[sleeve] += proceeds
+                self._flows[code] += proceeds
+                pending = self.pending_exits.pop((sleeve, code), None)
+                self._attempt(sleeve, code, "sell", pending or "", "delist_settlement")
+                self.delist_settlements.append({"session": day, "sleeve": sleeve, "code": code, "delist_date": delisted,
+                                                "shares": position.shares, "reference_session": reference_day,
+                                                "reference_close": raw, "reference_adj_factor": factor,
+                                                "basis": "last_valid_close" if reference_day else "last_known_mark",
+                                                "cash_credit": proceeds})
 
     def _mark(self, column):
         for book in self.positions.values():
@@ -178,6 +210,8 @@ class Engine:
                     position.mark(getattr(bar, column), bar.adj_factor)
 
     def _reason(self, code, sell):
+        if code in self.delist_dates and self.sessions[self.offset] >= self.delist_dates[code]:
+            return "delisted"
         bar = self._bar(code)
         if bar is None:
             return "missing_bar"
@@ -326,5 +360,6 @@ class Engine:
             "extra_execution_sessions": self.cost.delay, "initial_capital": self.capital,
             "daily": self.ledger, "fills": [asdict(fill) for fill in self.fills], "orders": self.orders,
             **({"cash_transfers": self.cash_transfers} if self.cash_transfers else {}),
+            **({"delist_settlements": self.delist_settlements} if self.delist_settlements else {}),
             "net_contribution": dict(self.contribution),
         }

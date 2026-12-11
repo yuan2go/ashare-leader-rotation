@@ -311,15 +311,77 @@ def test_code_change_only_deduplicates_equal_raw_bars_with_provenance():
         _deduplicate_codes(SESSION, {"daily": {old: quote, new: {**quote, "vol": 1.0}}})
 
 
+@pytest.mark.parametrize("missing_active_board", [False, True])
+def test_lagged_monthly_delisting_and_forward_transition_preserve_membership(tmp_path, monkeypatch, missing_active_board):
+    from alpha_lake import step1b_daily
+
+    monkeypatch.setattr(step1b_daily, "INDEX_SIZE", dict.fromkeys(IDX, 2))
+    settings = Settings(tmp_path)
+    archive = Archive(settings.raw_root)
+    first, delisted, effective = (date(2018, 12, day) for day in (24, 25, 26))
+    anchor = date(2018, 11, 30)
+    calendar_days = tuple(day for day in days(date(2018, 5, 1), date(2019, 1, 3)) if day.weekday() < 5)
+    old, new = "000022.SZ", "001872.SZ"
+    for index, codes in zip(IDX, ((A, old), (B, old)), strict=True):
+        part = chunk("index_weight", index_code=index, start_date="20181101", end_date="20181130")
+        add(archive, part, [{"index_code": index, "trade_date": compact(anchor), "con_code": code, "weight": 50}
+                            for code in codes])
+    instruments = [{"ts_code": code, "symbol": code[:6], "name": "样本", "exchange": "SZSE",
+                    "list_status": "D" if end else "L", "list_date": "20000101", "delist_date": end}
+                   for code, end in ((A, compact(delisted)), (B, None), (old, compact(effective)), (new, None))]
+    for status in ("L", "D", "P"):
+        add(archive, chunk("stock_basic", list_status=status), [row for row in instruments if row["list_status"] == status])
+    for day, symbols in ((anchor, (A, B, old)), (first, (A, B, old)), (delisted, (B, old)), (effective, (B, new))):
+        rows = [{"ts_code": code, "trade_date": compact(day)} for code in symbols]
+        add(archive, daily_chunk("daily", day), [{**r, "open": 10, "high": 11, "low": 9, "close": 10,
+                                                  "pre_close": 10, "vol": 30, "amount": 40} for r in rows])
+        add(archive, daily_chunk("daily_basic", day), [{**r, "total_mv": 20} for r in rows])
+        if day == anchor:
+            continue
+        add(archive, daily_chunk("adj_factor", day), [{**r, "adj_factor": 1} for r in rows])
+        add(archive, daily_chunk("suspend_d", day))
+        add(archive, daily_chunk("stock_st", day), [{"ts_code": C, "trade_date": compact(day)}])
+        add(archive, daily_chunk("stk_limit", day), [{**r, "up_limit": 11, "down_limit": 9} for r in rows
+                 if not (missing_active_board and day == effective and r["ts_code"] == B)])
+    plan = lake_plan(archive, first, effective, (), MONTHLY_PROXY, calendar_override=calendar_days,
+                     shared_names=[], periods=())
+    assert all(daily_chunk(api, day, A) not in plan.chunks for day in (delisted, effective)
+               for api in ("daily", "adj_factor", "daily_basic", "stk_limit", "suspend_d"))
+    result = acceptance(archive, plan, settings, first, effective, ())
+    assert result["mid_month_delisted_exclusions"] == [
+        {"index_code": IDX[0], "ts_code": A, "delist_date": delisted.isoformat(),
+         "first_excluded_session": delisted.isoformat(), "excluded_sessions": 2}
+    ]
+    assert all(r["active_member_count"] + r["delisted_excluded_count"] == r["source_snapshot_member_count"] == 2
+               for r in result["membership_conservation"])
+    assert {(r["index_code"], r["old_code"], r["new_code"], r["first_switched_session"], r["switched_sessions"])
+            for r in result["mid_month_code_transitions"]} == {(index, old, new, effective.isoformat(), 1) for index in IDX}
+    if missing_active_board:
+        assert result["status"] == "blocked" and result["snapshot"] is None
+        assert result["blocking_issues"] == {"missing_board_for_active_member": 1}
+        return
+    assert result["status"] == "accepted", result["blocking_issues"]
+    with register_parquet_views(settings.root / result["snapshot"]) as db:
+        rows = db.sql("SELECT trade_date, index_code, con_code FROM pit_index_members").fetchall()
+        assert len(rows) == len(set(rows)) == 10
+        assert (first, IDX[0], A) in rows and all(code != A or day < delisted for day, _, code in rows)
+        for index in IDX:
+            assert (delisted, index, old) in rows and (effective, index, new) in rows
+    duplicated_source = {(index, anchor): ("a" * 64, {old: 50, new: 50}) for index in IDX}
+    selected, gaps = membership_by_session((effective,), (), duplicated_source, tier=MONTHLY_PROXY, calendar=calendar_days)
+    assert not selected and {g["reason"] for g in gaps} == {"duplicate_security_in_snapshot"}
+
+
 def test_rule_universe_uses_previous_close_cap_and_known_eligibility(tmp_path):
     session, anchor = date(2016, 1, 4), date(2015, 12, 31)
-    codes = [f"{600000 + n}.SH" for n in range(305)]
+    codes = [f"{600000 + n}.SH" for n in range(306)]
     output = {
         "trading_sessions": [{"trade_date": day, "in_snapshot_window": day == session}
                              for day in days(date(2015, 3, 1), session) if day.weekday() < 5],
         "instruments_all": [
             {"ts_code": code, "symbol": code[:6], "name": "Sample", "exchange": "SSE", "list_status": "L",
-             "list_date": anchor if i == 303 else date(2000, 1, 1)} for i, code in enumerate(codes)
+             "list_date": anchor if i == 303 else date(2000, 1, 1), "delist_date": session if i == 305 else None}
+            for i, code in enumerate(codes)
         ],
         "daily_basic": [
             {"ts_code": code, "trade_date": day, "total_mv": (500 - i if day == anchor else 500 + i)}

@@ -60,7 +60,7 @@ def run(market, ranked, tapes, *, start=0, capital=450_000, scenario="primary", 
         raise ValueError("Specify c1, c2 or c1_c2 and a 15- or 20-session hold")
     engine = Engine(market.sessions[start:], market.get_bar, capital=capital, scenario=scenario,
                     sleeves=(*track_b.SLEEVES, EVENT_SLEEVE), unfunded_sleeves=(EVENT_SLEEVE,),
-                    weight_cap=POSITION_CAP)
+                    weight_cap=POSITION_CAP, delist_dates=market.delist_dates)
     original = rotations is None
     tape = [] if original else list(rotations)
     queue = {intent.signal_at + 1 + engine.cost.delay: intent for intent in tape}

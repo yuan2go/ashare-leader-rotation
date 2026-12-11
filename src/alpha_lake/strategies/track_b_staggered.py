@@ -112,7 +112,7 @@ def run(market, ranked, *, start=0, capital=450_000, scenario="primary",
     if (scenario == "primary") != (rotations is None):
         raise ValueError("Stress requires the original primary signal tape")
     engine = Engine(market.sessions[start:], market.get_bar, capital=capital, sleeves=SLEEVES,
-                    scenario=scenario, weight_cap=0.10)
+                    scenario=scenario, weight_cap=0.10, delist_dates=market.delist_dates)
     original = rotations is None
     tape = [] if original else list(rotations)
     queue = defaultdict(list)

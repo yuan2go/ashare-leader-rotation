@@ -17,8 +17,8 @@ from .config import Settings, load_settings
 from .schemas import DATASETS, MONTHLY_PROXY, OFFICIAL_MEMBERSHIP, SCHEMAS
 from .step1b_audit import diagnostic_markdown, diagnostics
 from .step1b_daily import (
-    IndexRelease, build_daily_rows, daily_requests, earlier_cached_membership, index_inventory, listing_chunks,
-    member_codes, membership_by_session, membership_chunks, read_index_evidence,
+    IndexRelease, archived_delist_dates, build_daily_rows, daily_requests, earlier_cached_membership, index_inventory,
+    lagged_membership_audit, listing_chunks, member_codes, membership_by_session, membership_chunks, read_index_evidence,
 )
 from .step1b_events import EventWindow, QuarterEvent, build_event_rows, event_requests, quarterly_requests
 from .step1b_source import (
@@ -82,7 +82,9 @@ def lake_plan(
         chunks.extend(older_chunks)
         snapshots.update(older_snapshots)
         candidates.extend(older_candidates)
-    membership, gaps = membership_by_session(sessions, releases, snapshots, tier=tier, calendar=membership_calendar)
+    delist_dates = archived_delist_dates(archive) if tier == MONTHLY_PROXY and snapshots else None
+    membership, gaps = membership_by_session(sessions, releases, snapshots, tier=tier, calendar=membership_calendar,
+                                             delist_dates=delist_dates)
     leaves = []
     if membership:
         all_symbols = set().union(*(member_codes(day) for day in membership.values()))
@@ -161,6 +163,7 @@ def acceptance(
         issues["incomplete_dual_index_pit_membership"] += len(plan.membership_gaps)
     if plan.tier == MONTHLY_PROXY and len([day for day in plan.rule_calendar if day < first]) < 120:
         issues["missing_rule_calendar_lookback"] += 1
+    membership_audit = lagged_membership_audit(plan.membership)
     if plan.membership:
         daily, daily_issues, day_counts, intake = build_daily_rows(
             archive, plan.membership, ranking_anchor=plan.ranking_anchor, shared_names=plan.shared_names,
@@ -193,7 +196,7 @@ def acceptance(
               "membership_gaps": plan.membership_gaps, "candidate_constituent_snapshots": plan.index_evidence_candidates,
               "blocking_issues": dict(issues), "session_issues": day_counts,
               "event_exclusions": dict(event_excluded), "row_counts": {name: len(data) for name, data in rows.items()},
-              "snapshot": None, "snapshot_id": None}
+              "snapshot": None, "snapshot_id": None, **membership_audit}
     if not issues:
         result["snapshot"], result["snapshot_id"] = _publish_lake(settings, first, last, rows, releases)
         snapshot_path = settings.root / result["snapshot"]
@@ -212,6 +215,15 @@ def acceptance(
             """).fetchone()
             if counts != len(plan.sessions):
                 raise EvidenceError("Published constituent coverage differs from the calendar")
+            if plan.tier == MONTHLY_PROXY:
+                actual = db.execute("""
+                    SELECT strftime(trade_date, '%Y-%m-%d'), index_code, count(*)
+                    FROM pit_index_members GROUP BY 1, 2 ORDER BY 1, 2
+                """).fetchall()
+                expected = [(row["trade_date"], row["index_code"], row["active_member_count"])
+                            for row in membership_audit["membership_conservation"]]
+                if actual != expected:
+                    raise EvidenceError("Published constituent counts differ from the conservation audit")
             if plan.ranking_anchor and (daily_count, matched_count) != (market_rows, matched):
                 raise EvidenceError("Published daily board coverage differs from the audit")
             summary = {"dual_index_sessions": counts, "delisted_instruments": delisted,

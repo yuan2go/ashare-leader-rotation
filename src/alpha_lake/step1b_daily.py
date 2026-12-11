@@ -74,6 +74,9 @@ def historical_code(symbol: str, day: date) -> str:
 class LaggedMembership:
     snapshot_date: date
     snapshot_sha256: str
+    source_member_count: int
+    delisted: tuple[tuple[str, date], ...] = ()
+    forward_changes: tuple[tuple[str, str, date, str], ...] = ()
     published_at: None = None
 
 
@@ -214,9 +217,10 @@ def earlier_cached_membership(
 
 def membership_by_session(
     sessions: tuple[date, ...], releases: tuple[IndexRelease, ...], inventory: dict, *,
-    tier: str = OFFICIAL_MEMBERSHIP, calendar: tuple[date, ...] = (),
+    tier: str = OFFICIAL_MEMBERSHIP, calendar: tuple[date, ...] = (), delist_dates: dict[str, date] | None = None,
 ) -> tuple[dict, list]:
     result, issues = {}, []
+    delist_dates = {} if delist_dates is None else delist_dates
     month_ends = {day.replace(day=1): day for day in sorted(calendar)}
     for month, day in tuple(month_ends.items()):
         if not any(later.replace(day=1) > month for later in calendar):
@@ -238,7 +242,18 @@ def membership_by_session(
                 if len(canonical) != len(weights):
                     issues.append({"date": day.isoformat(), "index_code": index, "reason": "duplicate_security_in_snapshot"})
                     continue
-                accepted[index] = (LaggedMembership(stamp, checksum), canonical)
+                delisted = tuple(sorted((code, delist_dates[code]) for code in canonical
+                                        if code in delist_dates and day >= delist_dates[code]))
+                for code, _ in delisted:
+                    del canonical[code]
+                forward = tuple((old, new, effective, source) for old, new, effective, _, source in CODE_CHANGES
+                                if day >= effective and old in weights and new not in weights and new in canonical)
+                if len(canonical) + len(delisted) != len(weights):
+                    raise EvidenceError("Lagged membership does not conserve source constituents")
+                if not canonical:
+                    issues.append({"date": day.isoformat(), "index_code": index, "reason": "empty_active_lagged_index"})
+                    continue
+                accepted[index] = (LaggedMembership(stamp, checksum, len(weights), delisted, forward), canonical)
                 continue
             candidates = [release for release in releases if release.index_code == index
                           and release.effective_from <= day <= release.valid_through and release.published_at < cutoff]
@@ -255,6 +270,36 @@ def membership_by_session(
         if len(accepted) == len(INDEX_CODES):
             result[day] = accepted
     return result, issues
+
+
+def lagged_membership_audit(membership: dict) -> dict:
+    exclusions, transitions, conservation = {}, {}, []
+    for day, indices in sorted(membership.items()):
+        for index, (release, active) in sorted(indices.items()):
+            if not isinstance(release, LaggedMembership):
+                continue
+            excluded = {code for code, _ in release.delisted}
+            if (len(excluded) != len(release.delisted) or excluded.intersection(active)
+                    or len(active) + len(excluded) != release.source_member_count):
+                raise EvidenceError("Lagged membership audit does not conserve source constituents")
+            conservation.append({"trade_date": day.isoformat(), "index_code": index,
+                                 "source_snapshot_date": release.snapshot_date.isoformat(),
+                                 "source_snapshot_member_count": release.source_member_count,
+                                 "active_member_count": len(active), "delisted_excluded_count": len(excluded)})
+            for code, delisted in release.delisted:
+                entry = exclusions.setdefault((index, code, delisted), {
+                    "index_code": index, "ts_code": code, "delist_date": delisted.isoformat(),
+                    "first_excluded_session": day.isoformat(), "excluded_sessions": 0,
+                })
+                entry["excluded_sessions"] += 1
+            for old, new, effective, source in release.forward_changes:
+                entry = transitions.setdefault((index, old, new), {
+                    "index_code": index, "old_code": old, "new_code": new, "effective_date": effective.isoformat(),
+                    "source_ref": source, "first_switched_session": day.isoformat(), "switched_sessions": 0,
+                })
+                entry["switched_sessions"] += 1
+    return {"mid_month_delisted_exclusions": list(exclusions.values()),
+            "mid_month_code_transitions": list(transitions.values()), "membership_conservation": conservation}
 
 
 def member_codes(day: dict) -> set[str]:
@@ -495,6 +540,11 @@ def _read_listings(archive: Archive, outputs: dict, issues: Counter, audit: Coun
     return listings
 
 
+def archived_delist_dates(archive: Archive) -> dict[str, date]:
+    listings = _read_listings(archive, {}, Counter(), Counter())
+    return {code: row["delist_date"] for code, row in listings.items() if row["delist_date"] is not None}
+
+
 def _name_history(archive: Archive, symbols: set[str], bulk: list[Chunk] | None = None) -> dict:
     histories = defaultdict(list)
     parts = bulk if bulk is not None else [chunk("namechange", ts_code=symbol) for symbol in sorted(symbols)]
@@ -706,7 +756,7 @@ def _market_st_rows(listings: dict, history: dict, stock_st: dict, full_stops: s
 def _eligible(listing: dict, day: date) -> bool:
     return (listing["list_date"] <= day
             and (listing["list_status"] != "D" or listing["delist_date"] is not None)
-            and (listing["delist_date"] is None or listing["delist_date"] >= day)
+            and (listing["delist_date"] is None or day < listing["delist_date"])
             and listing.get("code_valid_from", date.min) <= day <= listing.get("code_valid_through", date.max))
 
 

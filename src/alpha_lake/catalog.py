@@ -337,7 +337,9 @@ def open_snapshot_views(
                     JOIN previous_month p ON p.use_month = date_trunc('month', c.trade_date)
                     JOIN ranked r ON r.market_cap_date = p.market_cap_date
                     JOIN instruments_all i ON i.ts_code = r.ts_code AND i.list_date <= c.listing_cutoff
-                        AND (i.delist_date IS NULL OR i.delist_date >= c.trade_date)
+                        AND (i.delist_date IS NULL OR c.trade_date < i.delist_date)
+                        AND (i.code_valid_from IS NULL OR i.code_valid_from <= c.trade_date)
+                        AND (i.code_valid_through IS NULL OR c.trade_date <= i.code_valid_through)
                     JOIN pit_st_status s ON s.ts_code = r.ts_code AND s.trade_date = c.trade_date
                         AND NOT s.is_st AND NOT s.is_suspended_at_open
                     WHERE c.in_snapshot_window AND r.market_cap_rank BETWEEN 301 AND 1800

@@ -101,6 +101,36 @@ def test_gold_lots_proxy_settlement_and_physical_sell():
     assert engine.audit()["corporate_action_accounting"] == "adj_factor_total_return_proxy"
 
 
+def test_delisting_settlement_uses_last_valid_close_and_clears_pending_exit():
+    days = tuple(date(2017, 1, day) for day in (16, 17, 18, 19))
+    code = "000748.SZ"
+    bars = (Bar(10, 11, 1, limit_status="unbounded"), Bar(14, None, 2, limit_status="bounded", up_limit=16, down_limit=14),
+            Bar(999, 999, 2, limit_status="unbounded"), None)
+    engine = Engine(days, lambda day, _: bars[days.index(day)], capital=20_000, weight_cap=1,
+                    delist_dates={code: days[2]})
+    engine.start(0)
+    assert engine.buy("portfolio", code, 2_000) == "filled"
+    engine.close()
+    engine.start(1)
+    assert engine.exit("portfolio", code, "pending-at-delist") == "limit_down"
+    engine.close()
+    engine.start(2)
+    assert not engine.pending_exits and not engine.positions["portfolio"]
+    assert engine.buy("portfolio", code, 2_000) == "delisted"
+    engine.close()
+    engine.start(3)
+    engine.close()
+    buy, = engine.fills
+    settle, = engine.audit()["delist_settlements"]
+    assert settle == {"session": days[2], "sleeve": "portfolio", "code": code, "delist_date": days[2],
+                      "shares": buy.shares, "reference_session": days[0], "reference_close": D(11),
+                      "reference_adj_factor": D(1), "basis": "last_valid_close", "cash_credit": buy.shares * D(11)}
+    expected = engine.capital - buy.gross - buy.commission - buy.transfer_fee + settle["cash_credit"]
+    assert engine.ledger[-1]["cash"] == engine.ledger[-1]["equity"] == expected
+    assert engine.contribution[code] == expected - engine.capital
+    assert [order["status"] for order in engine.orders] == ["filled", "limit_down", "delist_settlement", "delisted"]
+
+
 def test_hard_entry_cap_includes_all_cohorts_and_fees():
     days = [date(2022, 1, 3)]
     engine = Engine(days, lambda *_: Bar(10, 10, 1, limit_status="unbounded"),

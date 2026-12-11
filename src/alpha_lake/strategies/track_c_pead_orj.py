@@ -166,7 +166,8 @@ def run(market, tape, track, *, start=0, capital=450_000, scenario="primary",
         hold_sessions=15, excluded=()):
     if hold_sessions not in {15, 20} or track not in {"C1", "C2"}:
         raise ValueError("Specify C1 or C2 and a 15- or 20-session hold")
-    engine = Engine(market.sessions[start:], market.get_bar, capital=capital, scenario=scenario, weight_cap=0.10)
+    engine = Engine(market.sessions[start:], market.get_bar, capital=capital, scenario=scenario, weight_cap=0.10,
+                    delist_dates=market.delist_dates)
     sleeve = "portfolio"
     held = engine.positions[sleeve]
     arrivals = defaultdict(list)
