@@ -92,7 +92,7 @@ class LaggedMembership:
     snapshot_sha256: str
     source_member_count: int
     delisted: tuple[tuple[str, date], ...] = ()
-    forward_changes: tuple[tuple[str, str, date, str], ...] = ()
+    forward_changes: tuple[tuple[str, str, date, str, str], ...] = ()
     published_at: None = None
 
 
@@ -262,8 +262,11 @@ def membership_by_session(
                                         if code in delist_dates and day >= delist_dates[code]))
                 for code, _ in delisted:
                     del canonical[code]
-                forward = tuple((old, new, effective, source) for old, new, effective, _, source in CODE_CHANGES
-                                if day >= effective and old in weights and new not in weights and new in canonical)
+                # Historical exports can label the previous month-end with the later ticker.
+                # The effective date still controls both the reconstructed code and its audit.
+                forward = tuple((old, new, effective, source, old if old in weights else new)
+                                for old, new, effective, _, source in CODE_CHANGES
+                                if stamp < effective <= day and (old in weights or new in weights) and new in canonical)
                 if len(canonical) + len(delisted) != len(weights):
                     raise EvidenceError("Lagged membership does not conserve source constituents")
                 if not canonical:
@@ -308,10 +311,11 @@ def lagged_membership_audit(membership: dict) -> dict:
                     "first_excluded_session": day.isoformat(), "excluded_sessions": 0,
                 })
                 entry["excluded_sessions"] += 1
-            for old, new, effective, source in release.forward_changes:
+            for old, new, effective, source, archived_code in release.forward_changes:
                 entry = transitions.setdefault((index, old, new), {
                     "index_code": index, "old_code": old, "new_code": new, "effective_date": effective.isoformat(),
-                    "source_ref": source, "first_switched_session": day.isoformat(), "switched_sessions": 0,
+                    "source_snapshot_code": archived_code, "source_ref": source, "first_switched_session": day.isoformat(),
+                    "switched_sessions": 0,
                 })
                 entry["switched_sessions"] += 1
     return {"mid_month_delisted_exclusions": list(exclusions.values()),
@@ -356,6 +360,11 @@ def _market_symbols(receipts: list[Receipt], day: date, symbols: set[str] | None
 
 def _full_suspension(row: dict) -> bool:
     return row.get("suspend_type") == "S" and "suspend_timing" in row and row["suspend_timing"] in (None, "")
+
+
+def _board_prices(row: dict) -> tuple[float | None, float | None]:
+    up, down = number(row.get("up_limit")), number(row.get("down_limit"))
+    return (up, down) if up is not None and down is not None and 0 < down < up else (None, None)
 
 
 def _market_day(
@@ -444,9 +453,16 @@ def _deduplicate_codes(day: date, records: dict) -> list[dict]:
                       "daily_row_sha256": digest(daily[duplicate])})
         for api, rows in records.items():
             old_row = rows.pop(duplicate, None)
-            if old_row is not None and kept not in rows and api in {"adj_factor", "daily_basic"}:
+            if old_row is None:
+                continue
+            if kept not in rows and api in {"adj_factor", "daily_basic"}:
                 rows[kept] = {**old_row, "ts_code": kept}
                 audit[-1].setdefault("relabelled_sources", []).append(api)
+            if (api == "stk_limit" and left[-2] > 0 and left[-1] > 0
+                    and _board_prices(rows.get(kept, {}))[0] is None and _board_prices(old_row)[0] is not None):
+                rows[kept] = {**old_row, "ts_code": kept}
+                audit[-1].setdefault("relabelled_sources", []).append(api)
+                audit[-1]["relabelled_stk_limit_sha256"] = digest(old_row)
     return audit
 
 
@@ -463,9 +479,8 @@ def code_change_candidates(day: date, records: dict) -> list[dict]:
             continue
         bounded, missing = [], []
         for code in sorted(codes):
-            limit = records["stk_limit"].get(code, {})
-            up, down = number(limit.get("up_limit")), number(limit.get("down_limit"))
-            (bounded if up is not None and down is not None and 0 < down < up else missing).append(code)
+            up, _ = _board_prices(records["stk_limit"].get(code, {}))
+            (bounded if up is not None else missing).append(code)
         for backed in bounded:
             for unmatched in missing:
                 results.append({
@@ -749,13 +764,12 @@ def build_daily_rows(
                 outputs["daily_basic"].append(_basic_row(symbol, day, basic))
             elif not full_stop and symbol in scoped:
                 audit["missing_daily_basic"] += 1
-            bounds = records["stk_limit"].get(symbol, {})
-            up, down = number(bounds.get("up_limit")), number(bounds.get("down_limit"))
             unbounded = symbol in verified_unbounded
-            bounded = not unbounded and up is not None and down is not None and 0 < down < up
+            up, down = (None, None) if unbounded else _board_prices(records["stk_limit"].get(symbol, {}))
+            bounded = up is not None
             outputs["daily_stk_limit"].append({**key,
-                                               "up_limit": up if bounded else None,
-                                               "down_limit": down if bounded else None,
+                                               "up_limit": up,
+                                               "down_limit": down,
                                                "limit_status": "unbounded" if unbounded else "bounded" if bounded else "missing",
                                                "limit_source": "exchange_notice" if unbounded else "official" if bounded else None})
             if daily:

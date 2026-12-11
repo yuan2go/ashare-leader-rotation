@@ -1,5 +1,5 @@
 {
-  "status": "blocked",
+  "status": "accepted",
   "first": "2017-01-01",
   "last": "2017-01-31",
   "calendar_sessions": 18,
@@ -9,9 +9,7 @@
     "sh_sz_daily_rows": 51439,
     "sh_sz_matched_boards": 51439,
     "daily_bj_excluded": 828,
-    "duplicate_daily_codes_excluded": 54,
-    "missing_daily_or_adj_factor": 1,
-    "unknown_or_ineligible_listing": 6
+    "duplicate_daily_codes_excluded": 54
   },
   "sh_sz_board_match_rate": 1.0,
   "instrument_intake": {
@@ -58,12 +56,7 @@
       "complete_candidate": true
     }
   ],
-  "blocking_issues": {
-    "missing_daily_or_adj_factor": 1,
-    "missing_daily_basic": 1,
-    "missing_board_for_active_member": 1,
-    "unknown_or_ineligible_listing": 6
-  },
+  "blocking_issues": {},
   "session_issues": [
     {
       "date": "2017-01-03",
@@ -650,16 +643,11 @@
     },
     {
       "date": "2017-01-18",
-      "members": 1500,
-      "issues": {
-        "missing_daily_or_adj_factor": 1,
-        "missing_daily_basic": 1,
-        "missing_board_for_active_member": 1
-      },
+      "members": 1499,
+      "issues": {},
       "market_coverage": {
         "sh_sz_daily_rows": 2863,
-        "sh_sz_matched_boards": 2863,
-        "missing_daily_or_adj_factor": 1
+        "sh_sz_matched_boards": 2863
       },
       "code_changes": [
         {
@@ -708,14 +696,11 @@
     },
     {
       "date": "2017-01-19",
-      "members": 1500,
-      "issues": {
-        "unknown_or_ineligible_listing": 1
-      },
+      "members": 1499,
+      "issues": {},
       "market_coverage": {
         "sh_sz_daily_rows": 2862,
-        "sh_sz_matched_boards": 2862,
-        "unknown_or_ineligible_listing": 1
+        "sh_sz_matched_boards": 2862
       },
       "code_changes": [
         {
@@ -764,14 +749,11 @@
     },
     {
       "date": "2017-01-20",
-      "members": 1500,
-      "issues": {
-        "unknown_or_ineligible_listing": 1
-      },
+      "members": 1499,
+      "issues": {},
       "market_coverage": {
         "sh_sz_daily_rows": 2873,
-        "sh_sz_matched_boards": 2873,
-        "unknown_or_ineligible_listing": 1
+        "sh_sz_matched_boards": 2873
       },
       "code_changes": [
         {
@@ -820,14 +802,11 @@
     },
     {
       "date": "2017-01-23",
-      "members": 1500,
-      "issues": {
-        "unknown_or_ineligible_listing": 1
-      },
+      "members": 1499,
+      "issues": {},
       "market_coverage": {
         "sh_sz_daily_rows": 2879,
-        "sh_sz_matched_boards": 2879,
-        "unknown_or_ineligible_listing": 1
+        "sh_sz_matched_boards": 2879
       },
       "code_changes": [
         {
@@ -876,14 +855,11 @@
     },
     {
       "date": "2017-01-24",
-      "members": 1500,
-      "issues": {
-        "unknown_or_ineligible_listing": 1
-      },
+      "members": 1499,
+      "issues": {},
       "market_coverage": {
         "sh_sz_daily_rows": 2882,
-        "sh_sz_matched_boards": 2882,
-        "unknown_or_ineligible_listing": 1
+        "sh_sz_matched_boards": 2882
       },
       "code_changes": [
         {
@@ -932,14 +908,11 @@
     },
     {
       "date": "2017-01-25",
-      "members": 1500,
-      "issues": {
-        "unknown_or_ineligible_listing": 1
-      },
+      "members": 1499,
+      "issues": {},
       "market_coverage": {
         "sh_sz_daily_rows": 2888,
-        "sh_sz_matched_boards": 2888,
-        "unknown_or_ineligible_listing": 1
+        "sh_sz_matched_boards": 2888
       },
       "code_changes": [
         {
@@ -988,14 +961,11 @@
     },
     {
       "date": "2017-01-26",
-      "members": 1500,
-      "issues": {
-        "unknown_or_ineligible_listing": 1
-      },
+      "members": 1499,
+      "issues": {},
       "market_coverage": {
         "sh_sz_daily_rows": 2890,
-        "sh_sz_matched_boards": 2890,
-        "unknown_or_ineligible_listing": 1
+        "sh_sz_matched_boards": 2890
       },
       "code_changes": [
         {
@@ -1050,17 +1020,327 @@
   },
   "row_counts": {
     "instruments_all": 5567,
-    "pit_index_members": 27000,
+    "pit_index_members": 26993,
     "raw_daily_bars": 55000,
     "daily_basic": 54270,
-    "daily_stk_limit": 55001,
-    "pit_st_status": 55091,
+    "daily_stk_limit": 55000,
+    "pit_st_status": 55090,
     "events_forecast": 524,
     "events_express": 42,
     "events_disclosure": 6,
     "trading_sessions": 428
   },
-  "snapshot": null,
-  "snapshot_id": null,
+  "snapshot": "data/lake/step1b/2017-01-01-2017-01-31-ec4cba1629d8d9d8",
+  "snapshot_id": "449a4aab583cbf2e7099a63bcffe19ccd3b84569c00925f463406db2fd785ae1",
+  "mid_month_delisted_exclusions": [
+    {
+      "index_code": "000905.SH",
+      "ts_code": "000748.SZ",
+      "delist_date": "2017-01-18",
+      "first_excluded_session": "2017-01-18",
+      "excluded_sessions": 7
+    }
+  ],
+  "mid_month_code_transitions": [],
+  "membership_conservation": [
+    {
+      "trade_date": "2017-01-03",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-03",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-04",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-04",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-05",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-05",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-06",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-06",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-09",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-09",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-10",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-10",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-11",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-11",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-12",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-12",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-13",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-13",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-16",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-16",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-17",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-17",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-18",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-18",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 499,
+      "delisted_excluded_count": 1
+    },
+    {
+      "trade_date": "2017-01-19",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-19",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 499,
+      "delisted_excluded_count": 1
+    },
+    {
+      "trade_date": "2017-01-20",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-20",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 499,
+      "delisted_excluded_count": 1
+    },
+    {
+      "trade_date": "2017-01-23",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-23",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 499,
+      "delisted_excluded_count": 1
+    },
+    {
+      "trade_date": "2017-01-24",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-24",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 499,
+      "delisted_excluded_count": 1
+    },
+    {
+      "trade_date": "2017-01-25",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-25",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 499,
+      "delisted_excluded_count": 1
+    },
+    {
+      "trade_date": "2017-01-26",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2017-01-26",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2016-12-30",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 499,
+      "delisted_excluded_count": 1
+    }
+  ],
+  "duckdb_verification": {
+    "dual_index_sessions": 18,
+    "delisted_instruments": 340,
+    "sh_sz_active_bars": 51439,
+    "sh_sz_bounded_bars": 51439,
+    "duplicate_primary_keys": 0,
+    "manifest_verified": true,
+    "rule_universe_rows": 25247,
+    "rule_universe_sessions": 18
+  },
   "unverified_code_change_candidates": 0
 }

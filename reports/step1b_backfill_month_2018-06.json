@@ -1,0 +1,1436 @@
+{
+  "status": "accepted",
+  "first": "2018-06-01",
+  "last": "2018-06-30",
+  "calendar_sessions": 20,
+  "verified_dual_index_sessions": 20,
+  "membership_tier": "monthly_lagged_proxy",
+  "market_coverage": {
+    "sh_sz_daily_rows": 66039,
+    "sh_sz_matched_boards": 66039,
+    "daily_bj_excluded": 554,
+    "duplicate_daily_codes_excluded": 40
+  },
+  "sh_sz_board_match_rate": 1.0,
+  "instrument_intake": {
+    "instruments_bj_excluded": 364,
+    "instruments_temporary_codes_excluded": 1,
+    "historical_alias_instruments": 3
+  },
+  "membership_gaps": [],
+  "candidate_constituent_snapshots": [
+    {
+      "index_code": "000852.SH",
+      "snapshot_date": "2018-05-31",
+      "members": 1000,
+      "weight_sum": 100.013,
+      "snapshot_sha256": "2b3d49296501434b23e3809ce4a2e82bbe32267faf9e04e545485bdeee02be42",
+      "pre_opening_bse_labels": 0,
+      "complete_candidate": true
+    },
+    {
+      "index_code": "000852.SH",
+      "snapshot_date": "2018-06-29",
+      "members": 1000,
+      "weight_sum": 100.006,
+      "snapshot_sha256": "2856b0e01d9f370dfcc7f7c9baf5230c1e4b2e25699315fe9dcf960f3a446610",
+      "pre_opening_bse_labels": 0,
+      "complete_candidate": true
+    },
+    {
+      "index_code": "000905.SH",
+      "snapshot_date": "2018-05-31",
+      "members": 500,
+      "weight_sum": 100.0,
+      "snapshot_sha256": "694ec5486c60c648538dfa909492c8bd0bff9d18c027b222c7ca825f38719453",
+      "pre_opening_bse_labels": 0,
+      "complete_candidate": true
+    },
+    {
+      "index_code": "000905.SH",
+      "snapshot_date": "2018-06-29",
+      "members": 500,
+      "weight_sum": 100.0,
+      "snapshot_sha256": "8b55953ec1e876cded17898cec7f2c20aa1d92fa10a6e4284b9ede2bd162d94b",
+      "pre_opening_bse_labels": 0,
+      "complete_candidate": true
+    }
+  ],
+  "blocking_issues": {},
+  "session_issues": [
+    {
+      "date": "2018-06-01",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3301,
+        "sh_sz_matched_boards": 3301
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-01",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "9d5591e5dcdab55ee6c3656e62076d3eae6c25a2f62ed41929e5a8349564b8f5",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-01",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "337a000dc9c41a9093eb0e91b1256999c2b6616bb4ad3ec92b7a49a6f8af9ba3",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-01",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "5118f59073b46521aa59bac20e3c62e955c4ec2624f55900626544834eda4fb6"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 30,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 14
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-04",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3307,
+        "sh_sz_matched_boards": 3307
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-04",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "8f50a1b0b9da1c276db759cc508345e6b889271cc46ae787640954777955c1a0",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-04",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "b867c8015132707433f685dfc6d41c2fd7d8f7f692df2403a02a07cb18e465ce",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-04",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "2f79badcb6cc4f91a4dcfc8fb998a7f772792d83316342a63ddeebc5bcfc8aef"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 25,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 13
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-05",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3310,
+        "sh_sz_matched_boards": 3310
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-05",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "60d045f6549e38f33dc721403f276a2a7ec70d538eb1eb66c2cd55f804e165ed",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-05",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "7f060c70986231a5f6393c552222fa807992499cf5e56f7d4a818c3917760c58",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-05",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "5cbcab4f5f8a784d89a0ec3071963c6d0794e019f821cc94986261f6189986f1"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 31,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 13
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-06",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3307,
+        "sh_sz_matched_boards": 3307
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-06",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "d7efbc26b637abd7a167edf7657cbd285327ba213281f9a68b6db656c82e384c",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-06",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "9df52f26c599c1ef6d4c3733244604f4cdf7d8547ac3912656f57c80dd6b19d3",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-06",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "da9e2138199b11f86cc44345b1a7dbd834ca89e128a33827fb25341df8e238d7"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 25,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 13
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-07",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3301,
+        "sh_sz_matched_boards": 3301
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-07",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "f77ff649cea51cbbfedea82c8ad24d7be0831b39f788766aec6484f3a7f37504",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-07",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "0dc381da3343e26aa5584140192a8dec1f6ecbdfa7ce105c8f943bd36808dabd",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-07",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "b6f646fa877801952af06fb802396d860d6e5d30d1d44fb43affe5334a5d66be"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 24,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 13
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-08",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3299,
+        "sh_sz_matched_boards": 3299
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-08",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "ae1a622890b7e873bd47f86eb13d85b6fe1b1dc7920c938bdd3e8816d1bd13b2",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-08",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "87d9f9e3381a41dd7dfbbacb63a39973b7b619e83418d343ae87d456b06b6bf7",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-08",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "76d0cb501a391ba2bbbb9e8e410de1e862c739c35271d01b415232eb7f1a17cc"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 29,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 13
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-11",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3305,
+        "sh_sz_matched_boards": 3305
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-11",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "9ee89f98369143af3061e616ca969e631423d078adcc3c8ad14aa06c4cc5b6a0",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-11",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "dbb3515089c59fdbf71f0a9b852414947aad2ed2be9730a4ec5b466c64a76a74",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-11",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "cc2a5eb610cc8aed4a95b6cbf3abbdba59dd71baedcb55b5482fdf642901100d"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 24,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 12
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-12",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3305,
+        "sh_sz_matched_boards": 3305
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-12",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "628cd865b6e06ef5ffaf85a16c5b4b7d5a7d319e273a6d64091b72891725b597",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-12",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "d805499c93c0f31ff1e8514207c188205fb22150d45688363b49328ebbe6d044",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-12",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "bdf74d5166cdfd636f43d828e86debdd437ea1defd140ac467d1a5c708828321"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 29,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 12
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-13",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3307,
+        "sh_sz_matched_boards": 3307
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-13",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "b9e2b85242105e87c4946b3d23bda5f69c20fdd6a186321f9ba9c25cd10293b3",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-13",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "2053d51e40356abd241b09fa27192a19b50b13b9338cf000b1ad5771ce77cd55",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-13",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "160b47e08de3ad2ee98e29c7e4d334a4109e49576005b3a459e78c84f610eb36"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 30,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 12
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-14",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3304,
+        "sh_sz_matched_boards": 3304
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-14",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "62b7a9a874cf1c2a2617e57f97a6ae7910ce4fda04efc16f233c3bb317ce3105",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-14",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "11e711e4c7f8b300d896803697cb3c5637fe7b8e781ee8b81d4b1a6cf32cdcd9",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-14",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "506cc58c8742cb958203c69d9d673b638b2906b36a25c907371f9d4f93d8158d"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 26,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 13
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-15",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3299,
+        "sh_sz_matched_boards": 3299
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-15",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "e4413fb9917c17fa79c84febec00626d9fc253625bebebf6b9a6f1149f71a57d",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-15",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "1d75ed8e1e6f4b502c82e811d531db55d14026b3a703708bd8e8b93c61b19cf0",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-15",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "c13ac1e4ceadbebe09f89a6146680d6cc12b85f8bb728880849350e709bacc6f"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 32,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 14
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-19",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3283,
+        "sh_sz_matched_boards": 3283
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-19",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "b3f4722c08a13c817cb862449042c53a9c0743f50ca494879c70ff656def8b66",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-19",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "653c47cfb061db3256ed4d8df655a7929d90607e97c174698c49f12484c249e9",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-19",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "588612a65198e72ede0ee1d5c83c85f207f650684517cc8651865a063fae0c56"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 27,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 13
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-20",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3287,
+        "sh_sz_matched_boards": 3287
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-20",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "c16fef52c9793a0ca11ba7faaffaf6d7577d4d9c38c972f3c926a7ec6bec3bfd",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-20",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "bc74c46762e355e984b7e7ca07c652e40408596bf25d94f603ad66458a5df7f3",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-20",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "1898fb799f61dbe86377675cf62d628f99d3af80b0f93d3ddd89df6f6143ace8"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 32,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 14
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-21",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3286,
+        "sh_sz_matched_boards": 3286
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-21",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "98c76bcaac3b4c0d0493220d599aa24a67267db774795099b575ba0319ac7161",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-21",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "16e0cfce1e9710f2620c5f4582f09b8d7065b0086417cb0a99a14fd02d2465aa",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-21",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "f0d786c0f7890753b06524030eefac313be20e8d2dc3ce3e71149c7bf6bcb628"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 31,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 14
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-22",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3290,
+        "sh_sz_matched_boards": 3290
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-22",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "0d1ebba4207f0f2bab1a8bd513dd98f6dd8aa2daaa6ae68d1226db9c7b7a8728",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-22",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "8102cf2051d012872f8286a91f65aa5d116af3d1f39c85cf974ef35d188912a7",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-22",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "72c69d36f527ad41a4ab8f1ffe0962079fdf021f5220598d1d062ac908335317"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 28,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 14
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-25",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3297,
+        "sh_sz_matched_boards": 3297
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-25",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "cf83129a00fecf4511d5cc5dd7ec8ef52c7e54f74282ff432a3ed35c18d122e3",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-25",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "44790fc7a6f98712e798a930348264753b75666416ea4475f48c98d1eac140d1",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-25",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "2619c5a49d38042f381130cc601c50cf83e5ffe745bd3bc46a772c404a944c14"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 22,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 14
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-26",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3301,
+        "sh_sz_matched_boards": 3301
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-26",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "bbf46992cf16ce3bb7d530397e4897a98e698a6a652f1d7f196a551ae73b81f6",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-26",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "d1ee9c276321ac1170f85b79b2e89e63575b939c0d842ac85c6a382f66aef395",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-26",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "20499070457af49c226addaea571cefd55420d9c92400f442cd3bcb733536bd0"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 27,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 14
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-27",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3311,
+        "sh_sz_matched_boards": 3311
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-27",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "7c0d91042febe81feb9c3ea970503e3311a39845c59684ceb9209903fba669e6",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-27",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "a58a2a6fa924ea54ab6862c8a6a6c12405680196454e6c1347cc7075cad5c6e2",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-27",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "c3eb739835af8d33ae7bb60a75d6e29a72996b348e6b5951c59c38f8faa47180"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 28,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 15
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-28",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3316,
+        "sh_sz_matched_boards": 3316
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-28",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "b3b838336c14294f82f90405c9e2215540896023a366e7210cbb65745d6d96ee",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-28",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "0d39039fe9fba2262332440122709ee8d7e1e297d7103e9ab40ffdc7f94d0c73",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-28",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "554e0c641eed3e389d193b1c607b82f391a0f382017ae9b2955ed0f3fad0ca55"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 25,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 16
+      },
+      "incomplete_market_feeds": []
+    },
+    {
+      "date": "2018-06-29",
+      "members": 1500,
+      "issues": {},
+      "market_coverage": {
+        "sh_sz_daily_rows": 3323,
+        "sh_sz_matched_boards": 3323
+      },
+      "code_changes": [
+        {
+          "trade_date": "2018-06-29",
+          "kept": "000043.SZ",
+          "excluded": "001914.SZ",
+          "effective": "2019-12-16",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2019-12-06/1207141416.PDF",
+          "daily_row_sha256": "9e055bd05fd62059ef708b3f7110b2e5dd3b3352e9dcd325ab1b51e9c5af3256",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        },
+        {
+          "trade_date": "2018-06-29",
+          "kept": "300114.SZ",
+          "excluded": "302132.SZ",
+          "effective": "2025-02-17",
+          "source_ref": "https://disc.static.szse.cn/disc/disk03/finalpage/2025-02-15/cedb693a-f5ee-4463-9682-ea33d406b569.PDF",
+          "daily_row_sha256": "be99532eea74335bb242c4d2c05a274db12ab34afbb5c81239f7d8493c20ee27",
+          "relabelled_sources": [
+            "adj_factor"
+          ]
+        }
+      ],
+      "relabelled_suspension_notices": [
+        {
+          "trade_date": "2018-06-29",
+          "kept": "000022.SZ",
+          "reported_as": "001872.SZ",
+          "source_ref": "https://static.cninfo.com.cn/finalpage/2018-12-24/1205685040.PDF",
+          "suspension_sha256": "8ce5ed976b77c0ba9675e16a12f4db9b2ef122ebc4f358176bff50d1f3efbb33"
+        }
+      ],
+      "unverified_code_changes": [],
+      "bj_excluded": {
+        "daily": 29,
+        "adj_factor": 0,
+        "daily_basic": 0,
+        "stk_limit": 0,
+        "suspend_d": 15
+      },
+      "incomplete_market_feeds": []
+    }
+  ],
+  "event_exclusions": {
+    "outside_universe_union": 47253,
+    "outside_sh_sz_event_venue": 3630,
+    "schedule_only": 1
+  },
+  "row_counts": {
+    "instruments_all": 5567,
+    "pit_index_members": 30000,
+    "raw_daily_bars": 70408,
+    "daily_basic": 69339,
+    "daily_stk_limit": 70408,
+    "pit_st_status": 70510,
+    "events_forecast": 43,
+    "events_express": 0,
+    "events_disclosure": 6,
+    "trading_sessions": 773
+  },
+  "snapshot": "data/lake/step1b/2018-06-01-2018-06-30-34e1d842b7dea20d",
+  "snapshot_id": "9fd6fda7d55050b6872cd34aaef0b5057e090568d5faf387a43234409649b11b",
+  "mid_month_delisted_exclusions": [],
+  "mid_month_code_transitions": [],
+  "membership_conservation": [
+    {
+      "trade_date": "2018-06-01",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-01",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-04",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-04",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-05",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-05",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-06",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-06",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-07",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-07",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-08",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-08",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-11",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-11",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-12",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-12",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-13",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-13",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-14",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-14",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-15",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-15",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-19",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-19",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-20",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-20",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-21",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-21",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-22",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-22",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-25",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-25",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-26",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-26",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-27",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-27",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-28",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-28",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-29",
+      "index_code": "000852.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 1000,
+      "active_member_count": 1000,
+      "delisted_excluded_count": 0
+    },
+    {
+      "trade_date": "2018-06-29",
+      "index_code": "000905.SH",
+      "source_snapshot_date": "2018-05-31",
+      "source_snapshot_member_count": 500,
+      "active_member_count": 500,
+      "delisted_excluded_count": 0
+    }
+  ],
+  "duckdb_verification": {
+    "dual_index_sessions": 20,
+    "delisted_instruments": 340,
+    "sh_sz_active_bars": 66039,
+    "sh_sz_bounded_bars": 66039,
+    "duplicate_primary_keys": 0,
+    "manifest_verified": true,
+    "rule_universe_rows": 28668,
+    "rule_universe_sessions": 20
+  },
+  "unverified_code_change_candidates": 0
+}

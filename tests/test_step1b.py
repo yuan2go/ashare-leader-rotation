@@ -311,6 +311,28 @@ def test_code_change_only_deduplicates_equal_raw_bars_with_provenance():
         _deduplicate_codes(SESSION, {"daily": {old: quote, new: {**quote, "vol": 1.0}}})
 
 
+def test_verified_code_change_relabels_only_valid_boards_with_equal_traded_bars():
+    old, new = "000022.SZ", "001872.SZ"
+    day = date(2018, 12, 19)
+    quote = dict.fromkeys(("open", "high", "low", "close", "pre_close", "vol", "amount"), 12.0)
+    limits = {"ts_code": new, "up_limit": 13.2, "down_limit": 10.8}
+    for volume, alias_bounds in ((12.0, limits), (12.0, {**limits, "down_limit": None}), (0.0, limits)):
+        traded = {**quote, "vol": volume}
+        records = {"daily": {old: {**traded, "ts_code": old}, new: {**traded, "ts_code": new}},
+                   "stk_limit": {new: alias_bounds}}
+        audit, = _deduplicate_codes(day, records)
+        if volume > 0 and alias_bounds == limits:
+            assert records["stk_limit"] == {old: {**limits, "ts_code": old}}
+            assert audit["relabelled_stk_limit_sha256"] == digest(limits)
+        else:
+            assert not records["stk_limit"] and "relabelled_stk_limit_sha256" not in audit
+    known = {**limits, "ts_code": old}
+    records = {"daily": {old: quote, new: quote},
+               "stk_limit": {old: known, new: {**limits, "up_limit": 13.3}}}
+    audit, = _deduplicate_codes(day, records)
+    assert records["stk_limit"] == {old: known} and "relabelled_stk_limit_sha256" not in audit
+
+
 @pytest.mark.parametrize("board_evidence", ["bounded", "missing", "verified_unbounded", "changed_row"])
 def test_lagged_monthly_delisting_and_forward_transition_preserve_membership(tmp_path, monkeypatch, board_evidence):
     from alpha_lake import step1b_daily
@@ -322,7 +344,7 @@ def test_lagged_monthly_delisting_and_forward_transition_preserve_membership(tmp
     anchor = date(2018, 11, 30)
     calendar_days = tuple(day for day in days(date(2018, 5, 1), date(2019, 1, 3)) if day.weekday() < 5)
     old, new = "000022.SZ", "001872.SZ"
-    for index, codes in zip(IDX, ((A, old), (B, old)), strict=True):
+    for index, codes in zip(IDX, ((A, old), (B, new)), strict=True):
         part = chunk("index_weight", index_code=index, start_date="20181101", end_date="20181130")
         add(archive, part, [{"index_code": index, "trade_date": compact(anchor), "con_code": code, "weight": 50}
                             for code in codes])
@@ -370,6 +392,9 @@ def test_lagged_monthly_delisting_and_forward_transition_preserve_membership(tmp
                for r in result["membership_conservation"])
     assert {(r["index_code"], r["old_code"], r["new_code"], r["first_switched_session"], r["switched_sessions"])
             for r in result["mid_month_code_transitions"]} == {(index, old, new, effective.isoformat(), 1) for index in IDX}
+    assert {r["index_code"]: r["source_snapshot_code"] for r in result["mid_month_code_transitions"]} == {
+        IDX[0]: old, IDX[1]: new,
+    }
     if board_evidence == "missing":
         assert result["status"] == "blocked" and result["snapshot"] is None
         assert result["blocking_issues"] == {"missing_board_for_active_member": 1}
