@@ -10,6 +10,7 @@ import numpy as np
 
 from engine import rounded
 from research.pit.pit_backtest_engine import DEF, TREND
+from research.v2.eligibility import CONSTITUENT_STOCK_MODELS, execution_buy_blocker, membership_at
 from research.v2.frictions import (
     SLIP_TICK, SLIP_V1, CashInterest, Distribution, Position, affordable,
     clip_order, execution_price, fees, notional,
@@ -28,6 +29,13 @@ class Settings:
     real: bool = False
     cash_yield: float = 0
     bonus_face_tax: bool = False
+    constituent_required: bool | None = None
+
+    @property
+    def stock_requires_membership(self):
+        if self.constituent_required is not None:
+            return self.constituent_required
+        return self.model in CONSTITUENT_STOCK_MODELS
 
 
 def budgets(settings, nav, attributed, attack_weight):
@@ -65,6 +73,7 @@ class Account:
         self.pending_cash = defaultdict(list)
         self.pending_shares = defaultdict(list)
         self.recorded = {}
+        self.record_dates = None
         self.stats = Counter()
         self.settled_positions = set()
         self.settings = settings
@@ -96,12 +105,19 @@ class Account:
 
     def claim(self, sleeve, code, pos, cash, pay):
         payment = pos.register(cash, pay)
+        self.add_receivable(sleeve, code, payment)
+
+    def add_receivable(self, sleeve, code, payment):
         self.receivable[sleeve] += payment.gross_cents
         self.flow(sleeve, code, payment.gross_cents)
-        self.pending_cash[pay].append((sleeve, payment))
+        self.pending_cash[payment.pay_session].append((sleeve, payment))
 
     def corporate_actions(self, market, i):
         stock, etf = market.stock, market.etf
+        if hasattr(stock, "record_date_actions") and stock.record_date_actions:
+            if self.record_dates is None:
+                raise ValueError("Missing record-date closing inventory for forward distribution")
+            self.record_dates.apply(self, stock, i)
         for code, events in stock.events.get(i, {}).items():
             pos = self.positions[STOCK].get(code)
             if pos is None:
@@ -168,7 +184,10 @@ class Account:
         pos = self.position(sleeve, code)
         tax = 0
         if sell:
-            tax = pos.sell(market.ordinals[i], shares)
+            allocations = [] if self.record_dates is not None and not etf else None
+            tax = pos.sell(market.ordinals[i], shares, allocations=allocations)
+            if allocations:
+                self.record_dates.sales.setdefault(code, []).append([market.ordinals[i], allocations])
             if not pos.shares:
                 del self.positions[sleeve][code]
         else:
@@ -222,6 +241,7 @@ def targets(account, market, i, pending, chosen, sleeves, slots, standalone_plan
     """Process sell orders first. Carry blocked or ADV-truncated orders forward."""
     opening = [values[i] for values in market.open_ticks]
     buy_orders = []
+    buy_blockers = {}
     for s in (STOCK, ETF):
         etf = s == ETF
         owned = account.positions[s]
@@ -260,7 +280,8 @@ def targets(account, market, i, pending, chosen, sleeves, slots, standalone_plan
                     account.trade(market, i, s, c, size, price, sell=True)
                 if not clipped and not pos.locked:
                     pending[s].discard(c)
-            elif shares < wanted:
+            elif shares < wanted or (s == STOCK and account.settings.stock_requires_membership
+                                     and not shares and budget and not mark):
                 buy_orders.append((s, c, wanted - shares, budget))
             elif shares or not (in_plan and budget):
                 pending[s].discard(c)
@@ -268,7 +289,20 @@ def targets(account, market, i, pending, chosen, sleeves, slots, standalone_plan
     order = [{c: k for k, c in enumerate(group)} for group in chosen]
     stock_exposure = sum(pos.shares * int(opening[STOCK][c]) for c, pos in account.positions[STOCK].items())
     for s, c, wanted, budget in sorted(buy_orders, key=lambda x: (x[0], order[x[0]][x[1]])):
-        if not market.buyable[s][i, c] or s == STOCK and not market.member[i, c]:
+        if s == STOCK and account.settings.stock_requires_membership:
+            member = membership_at(getattr(market, "member", None), i, c)
+            blocker = execution_buy_blocker(True, member)
+            if blocker:
+                account.stats[blocker] += 1
+                buy_blockers[c] = blocker
+                if blocker == "not_constituent":
+                    pending[s].discard(c)
+                continue
+        if not wanted:
+            if standalone_plan is None or c not in standalone_plan:
+                pending[s].discard(c)
+            continue
+        if not market.buyable[s][i, c]:
             continue
         owned = account.positions[s]
         if c not in owned and len(owned) >= slots[s]:
@@ -295,6 +329,7 @@ def targets(account, market, i, pending, chosen, sleeves, slots, standalone_plan
         retry_entry = standalone_plan is not None and not size and c not in owned
         if not clipped and not liquidity_pending and not retry_entry:
             pending[s].discard(c)
+    return buy_blockers
 
 
 def replay(market, span, capital, settings, defense, attack, vol, *, weak=None, detail=False):
