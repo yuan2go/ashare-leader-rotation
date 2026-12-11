@@ -247,6 +247,9 @@ def _markdown(summaries, catalogs, refresh=None, refresh_receipts=None):
             for event in month.get("reviewed_event_aliases", []):
                 lines.append(f"- {event['ann_date']} `{event['event_id']}` 的双代码摘要版本已对账。 "
                              f"{detail} [原始业绩公告]({event['source_ref']})")
+            for event in month.get("reviewed_outside_market_events", []):
+                lines.append(f"- {event['ann_date']} `{event['ts_code']}` 对应 `{event['listed_code']}` 的业绩公告，"
+                             f"原始回执已登记。 {detail} [交易所披露]({event['source_ref']})")
             ipo_sources = Counter()
             rule_boards = []
             timed_halts = 0

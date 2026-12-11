@@ -10,7 +10,7 @@ from typing import Iterable
 
 from .pit_rules import map_event_tradable_clock
 from .step1b_daily import CODE_CHANGES, historical_code, member_codes
-from .step1b_source import Archive, Chunk, EvidenceError, chunk, code_of, compact, days, digest, number, optional_day, paged_chunks, vendor_day
+from .step1b_source import CODE, Archive, Chunk, EvidenceError, chunk, code_of, compact, days, digest, number, optional_day, paged_chunks, vendor_day
 
 EVENT_APIS = ("forecast", "express", "disclosure_date")
 STAGE = {"forecast": "forecast", "express": "express", "disclosure_date": "financial"}
@@ -36,6 +36,32 @@ def _load_reviewed_event_aliases() -> dict:
 
 
 REVIEWED_EVENT_ALIASES = _load_reviewed_event_aliases()
+
+
+def _load_outside_market_events() -> dict:
+    registry = Path(__file__).with_name("verified_outside_market_events.json")
+    reviews = {}
+    for entry in json.loads(registry.read_bytes()):
+        key = entry["api"], entry["ts_code"], entry["raw_sha256"], entry["response_sha256"]
+        if (key in reviews or key[0] not in DATASET or CODE.fullmatch(key[1])
+                or not entry["listed_code"].strip() or not entry["source_ref"].startswith("https://")
+                or not all(re.fullmatch(r"[0-9a-f]{64}", value) for value in key[2:])):
+            raise EvidenceError("Invalid reviewed outside-market event")
+        reviews[key] = entry
+    return reviews
+
+
+OUTSIDE_MARKET_EVENTS = _load_outside_market_events()
+
+
+def _outside_malformed_event_window(api, row, lower, upper) -> bool:
+    if lower is None or upper is None:
+        return False
+    try:
+        stamp = optional_day(row.get("actual_date")) if api == "disclosure_date" else vendor_day(row["ann_date"])
+    except ValueError:
+        return False
+    return stamp is not None and not lower <= stamp < upper
 
 
 def _reviewed_event_alias(key, sources, payloads):
@@ -228,6 +254,17 @@ def build_event_rows(
             if quarterly and isinstance(row["ts_code"], str) and row["ts_code"].endswith(".BJ"):
                 excluded["outside_sh_sz_event_venue"] += 1
                 continue
+            source_code = row["ts_code"]
+            if quarterly and isinstance(source_code, str) and not CODE.fullmatch(source_code):
+                if _outside_malformed_event_window(leaf.api, row, lower, upper):
+                    excluded["malformed_code_outside_announcement_window"] += 1
+                    continue
+                key = leaf.api, source_code, digest(row), receipt.response_sha256
+                if (reviewed := OUTSIDE_MARKET_EVENTS.get(key)) is not None:
+                    excluded["reviewed_outside_market_events"] += 1
+                    if audit is not None:
+                        audit.setdefault("reviewed_outside_market_events", []).append(reviewed)
+                    continue
             symbol = code_of(row["ts_code"])
             if not quarterly and leaf.symbol is not None and symbol != leaf.symbol:
                 raise EvidenceError("Single-symbol event chunk returned another security")

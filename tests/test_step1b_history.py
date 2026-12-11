@@ -288,3 +288,56 @@ def test_reviewed_full_day_halt_needs_the_complete_matching_daily_receipt(monkey
         with pytest.raises(EvidenceError, match="Conflicting suspend_d rows"):
             _market_symbols([SuspensionReceipt()], day, None, "suspend_d",
                             daily_rows=daily_rows, daily_receipts=receipts)
+
+
+def test_bulk_planner_keeps_collecting_daily_feeds_after_a_conflicting_session(monkeypatch, tmp_path):
+    from alpha_lake import step1b_daily
+    from alpha_lake.step1b_source import DAILY_APIS
+
+    archive = Archive(tmp_path)
+    first, second = date(2026, 1, 12), date(2026, 1, 13)
+    original = step1b_daily._market_day
+
+    def conflict_on_first(archive, day, symbols, *, full_market):
+        if day == first:
+            raise EvidenceError("Conflicting suspend_d rows")
+        return original(archive, day, symbols, full_market=full_market)
+
+    monkeypatch.setattr(step1b_daily, "_market_day", conflict_on_first)
+    members = {first: {}, second: {}}
+    planned = step1b_daily.daily_requests(archive, members, full_market=True, shared_names=True)
+    assert planned == [daily_chunk(api, day) for day in members for api in (*DAILY_APIS, "stock_st")]
+    with pytest.raises(EvidenceError, match="Conflicting suspend_d rows"):
+        step1b_daily.daily_requests(archive, members)
+
+
+def test_malformed_quarterly_event_is_deferred_and_only_exact_review_bypasses_code_gate(tmp_path, monkeypatch):
+    from alpha_lake import step1b_events
+
+    period = date(2026, 6, 30)
+    earlier, announced, next_session = date(2026, 8, 21), date(2026, 8, 24), date(2026, 8, 25)
+    request = chunk("forecast_vip", period=compact(period))
+    fields = request.fields.split(",")
+    row = dict.fromkeys(fields)
+    row.update(ts_code="A12345.SH", ann_date=compact(announced), end_date=compact(period), net_profit_min=-100)
+    archive = Archive(tmp_path)
+    receipt = archive.save(request, status="ok", fields=fields, items=[list(row.values())])
+    leaves = [step1b_events.QuarterEvent("forecast", period, request, verified_page=True)]
+    universe = {"000905.SH": (None, {"600001.SH": 1.0})}
+    calendar = (earlier, announced, next_session)
+    _, issues, excluded = step1b_events.build_event_rows(archive, leaves, {announced: universe}, calendar)
+    assert not issues and excluded == {"malformed_code_outside_announcement_window": 1}
+
+    membership = {next_session: universe}
+    verified = {"listed_code": "00001.HK"}
+    key = "forecast", row["ts_code"], digest(row), receipt.response_sha256
+    monkeypatch.setitem(step1b_events.OUTSIDE_MARKET_EVENTS, (*key[:3], "b" * 64), verified)
+    with pytest.raises(EvidenceError, match="Malformed A-share security code"):
+        step1b_events.build_event_rows(archive, leaves, membership, calendar)
+
+    monkeypatch.setitem(step1b_events.OUTSIDE_MARKET_EVENTS, key, verified)
+    audit = {}
+    admitted, issues, excluded = step1b_events.build_event_rows(archive, leaves, membership, calendar, audit=audit)
+    assert not issues and not admitted["events_forecast"]
+    assert excluded == {"reviewed_outside_market_events": 1}
+    assert audit == {"reviewed_outside_market_events": [verified]}

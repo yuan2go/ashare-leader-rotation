@@ -641,7 +641,14 @@ def daily_requests(
     for day, membership_today in membership.items():
         active = member_codes(membership_today)
         codes.update(active)
-        requests.extend(_market_day(archive, day, active, full_market=full_market)[0])
+        try:
+            requests.extend(_market_day(archive, day, active, full_market=full_market)[0])
+        except EvidenceError:
+            if not full_market:
+                raise
+            # Finish archiving bulk receipts. Monthly admission still checks the conflicting rows.
+            for api in DAILY_APIS:
+                requests.extend(paged_chunks(archive, daily_chunk(api, day))[0])
         if full_market:
             requests.append(daily_chunk("stock_st", day))
     if shared_names:
