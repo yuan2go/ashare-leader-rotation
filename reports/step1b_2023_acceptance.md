@@ -6,7 +6,7 @@
 
 | 年份 | 交易日 | 验收月数 | 市场请求数 | 双边板价 | 已核验无板价 | 快报衍生同比 | 年度目录 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| 2023 | 242 | 12/12 | 1,491 | 1,208,610/1,208,610（100%） | 858 | 420/449（93.54%） | `data/lake/step1b_catalogs/2023-d2dae55057315208` |
+| 2023 | 242 | 12/12 | 1,491 | 1,208,367/1,208,367（100%） | 1,101 | 420/449（93.54%） | `data/lake/step1b_catalogs/2023-7b34697f88045195` |
 
 ## 逐项核验事件
 
@@ -59,23 +59,34 @@
 - 2023-06-20 300356.SZ 无涨跌幅限制。 [2023-06 月度审计](step1b_backfill_month_2023-06.json) [交易公告](https://static.cninfo.com.cn/finalpage/2023-06-20/1217101237.PDF)
 - 2023-06 注册制 `00` 新股无板价 5 条。 [2023-06 月度审计](step1b_backfill_month_2023-06.json) [交易所规则](https://www.szse.cn/www/marketServices/technicalservice/doc/P020230724535729507237.pdf#page=18)
 - 2023-06 注册制 `30` 新股无板价 80 条。 [2023-06 月度审计](step1b_backfill_month_2023-06.json) [交易所规则](https://www.szse.cn/aboutus/trends/news/t20200821_580924.html)
-- 2023-06 注册制 `688` 新股无板价 30 条。 [2023-06 月度审计](step1b_backfill_month_2023-06.json) [交易所规则](https://star.sse.com.cn/star/media/news/c/c_20190719_4866789.shtml)
+- 2023-06 注册制 `688` 新股无板价 59 条。 [2023-06 月度审计](step1b_backfill_month_2023-06.json) [交易所规则](https://star.sse.com.cn/star/media/news/c/c_20190719_4866789.shtml)
 - 2023-06 按原始时间字段归类的有成交盘中临停 6 条。 [2023-06 月度审计](step1b_backfill_month_2023-06.json) [上交所停复牌制度](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20180806_10784917.shtml) · [深交所停牌制度](https://docs.static.szse.cn/www/disclosure/notice/general/W020180328432865528017.pdf#page=17)
 - 2023-07-10 300297.SZ 无涨跌幅限制。 [2023-07 月度审计](step1b_backfill_month_2023-07.json) [交易公告](https://disc.static.szse.cn/disc/disk03/finalpage/2023-06-30/00f9f9dc-ed7a-4a59-9b8b-c8080933690e.PDF#page=2)
 - 2023-07 注册制 `30` 新股无板价 116 条。 [2023-07 月度审计](step1b_backfill_month_2023-07.json) [交易所规则](https://www.szse.cn/aboutus/trends/news/t20200821_580924.html)
+- 2023-07 注册制 `688` 新股无板价 56 条。 [2023-07 月度审计](step1b_backfill_month_2023-07.json) [交易所规则](https://star.sse.com.cn/star/media/news/c/c_20190719_4866789.shtml)
 - 2023-07 按原始时间字段归类的有成交盘中临停 6 条。 [2023-07 月度审计](step1b_backfill_month_2023-07.json) [上交所停复牌制度](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20180806_10784917.shtml) · [深交所停牌制度](https://docs.static.szse.cn/www/disclosure/notice/general/W020180328432865528017.pdf#page=17)
 - 2023-08 注册制 `30` 新股无板价 84 条。 [2023-08 月度审计](step1b_backfill_month_2023-08.json) [交易所规则](https://www.szse.cn/aboutus/trends/news/t20200821_580924.html)
+- 2023-08 注册制 `60` 新股无板价 15 条。 [2023-08 月度审计](step1b_backfill_month_2023-08.json) [交易所规则](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20250612_10824490.shtml)
+- 2023-08 注册制 `688` 新股无板价 40 条。 [2023-08 月度审计](step1b_backfill_month_2023-08.json) [交易所规则](https://star.sse.com.cn/star/media/news/c/c_20190719_4866789.shtml)
 - 2023-08 按原始时间字段归类的有成交盘中临停 17 条。 [2023-08 月度审计](step1b_backfill_month_2023-08.json) [上交所停复牌制度](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20180806_10784917.shtml) · [深交所停牌制度](https://docs.static.szse.cn/www/disclosure/notice/general/W020180328432865528017.pdf#page=17)
 - 2023-09 注册制 `30` 新股无板价 39 条。 [2023-09 月度审计](step1b_backfill_month_2023-09.json) [交易所规则](https://www.szse.cn/aboutus/trends/news/t20200821_580924.html)
+- 2023-09 注册制 `60` 新股无板价 14 条。 [2023-09 月度审计](step1b_backfill_month_2023-09.json) [交易所规则](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20250612_10824490.shtml)
+- 2023-09 注册制 `688` 新股无板价 16 条。 [2023-09 月度审计](step1b_backfill_month_2023-09.json) [交易所规则](https://star.sse.com.cn/star/media/news/c/c_20190719_4866789.shtml)
 - 2023-09 按原始时间字段归类的有成交盘中临停 1 条。 [2023-09 月度审计](step1b_backfill_month_2023-09.json) [上交所停复牌制度](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20180806_10784917.shtml) · [深交所停牌制度](https://docs.static.szse.cn/www/disclosure/notice/general/W020180328432865528017.pdf#page=17)
 - 2023-10 注册制 `00` 新股无板价 2 条。 [2023-10 月度审计](step1b_backfill_month_2023-10.json) [交易所规则](https://www.szse.cn/www/marketServices/technicalservice/doc/P020230724535729507237.pdf#page=18)
 - 2023-10 注册制 `30` 新股无板价 21 条。 [2023-10 月度审计](step1b_backfill_month_2023-10.json) [交易所规则](https://www.szse.cn/aboutus/trends/news/t20200821_580924.html)
+- 2023-10 注册制 `60` 新股无板价 11 条。 [2023-10 月度审计](step1b_backfill_month_2023-10.json) [交易所规则](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20250612_10824490.shtml)
+- 2023-10 注册制 `688` 新股无板价 9 条。 [2023-10 月度审计](step1b_backfill_month_2023-10.json) [交易所规则](https://star.sse.com.cn/star/media/news/c/c_20190719_4866789.shtml)
 - 2023-10 按原始时间字段归类的有成交盘中临停 6 条。 [2023-10 月度审计](step1b_backfill_month_2023-10.json) [上交所停复牌制度](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20180806_10784917.shtml) · [深交所停牌制度](https://docs.static.szse.cn/www/disclosure/notice/general/W020180328432865528017.pdf#page=17)
 - 2023-11 注册制 `00` 新股无板价 18 条。 [2023-11 月度审计](step1b_backfill_month_2023-11.json) [交易所规则](https://www.szse.cn/www/marketServices/technicalservice/doc/P020230724535729507237.pdf#page=18)
 - 2023-11 注册制 `30` 新股无板价 7 条。 [2023-11 月度审计](step1b_backfill_month_2023-11.json) [交易所规则](https://www.szse.cn/aboutus/trends/news/t20200821_580924.html)
+- 2023-11 注册制 `60` 新股无板价 10 条。 [2023-11 月度审计](step1b_backfill_month_2023-11.json) [交易所规则](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20250612_10824490.shtml)
+- 2023-11 注册制 `688` 新股无板价 12 条。 [2023-11 月度审计](step1b_backfill_month_2023-11.json) [交易所规则](https://star.sse.com.cn/star/media/news/c/c_20190719_4866789.shtml)
 - 2023-11 按原始时间字段归类的有成交盘中临停 2 条。 [2023-11 月度审计](step1b_backfill_month_2023-11.json) [上交所停复牌制度](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20180806_10784917.shtml) · [深交所停牌制度](https://docs.static.szse.cn/www/disclosure/notice/general/W020180328432865528017.pdf#page=17)
 - 2023-12 注册制 `00` 新股无板价 10 条。 [2023-12 月度审计](step1b_backfill_month_2023-12.json) [交易所规则](https://www.szse.cn/www/marketServices/technicalservice/doc/P020230724535729507237.pdf#page=18)
 - 2023-12 注册制 `30` 新股无板价 29 条。 [2023-12 月度审计](step1b_backfill_month_2023-12.json) [交易所规则](https://www.szse.cn/aboutus/trends/news/t20200821_580924.html)
+- 2023-12 注册制 `60` 新股无板价 23 条。 [2023-12 月度审计](step1b_backfill_month_2023-12.json) [交易所规则](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20250612_10824490.shtml)
+- 2023-12 注册制 `688` 新股无板价 8 条。 [2023-12 月度审计](step1b_backfill_month_2023-12.json) [交易所规则](https://star.sse.com.cn/star/media/news/c/c_20190719_4866789.shtml)
 - 2023-12 按原始时间字段归类的有成交盘中临停 3 条。 [2023-12 月度审计](step1b_backfill_month_2023-12.json) [上交所停复牌制度](https://www.sse.com.cn/lawandrules/sselawsrules2025/repeal/rules/c/c_20180806_10784917.shtml) · [深交所停牌制度](https://docs.static.szse.cn/www/disclosure/notice/general/W020180328432865528017.pdf#page=17)
 
 ## IS / OOS 目录
