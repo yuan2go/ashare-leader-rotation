@@ -1,6 +1,6 @@
 """Resumable Tushare chunks for Step 1B. Importing this module never starts HTTP."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -21,6 +21,7 @@ DAILY_APIS = ("daily", "adj_factor", "daily_basic", "stk_limit", "suspend_d")
 # Only documented row ceilings. A below-cap response still needs scope reconciliation.
 CAPS = {"stock_st": 1000, "stock_basic": 6000, "daily": 6000, "daily_basic": 6000, "stk_limit": 5800, "suspend_d": 5000,
         "forecast": 3500, "forecast_vip": 3500, "disclosure_date": 6000, "report_rc": 3000}
+LEGACY_EXPRESS_FIELDS = "ts_code,ann_date,end_date,revenue,n_income,diluted_eps,perf_summary"
 FIELDS = {
     "stock_st": "ts_code,trade_date,name,type,type_name",
     "stock_basic": "ts_code,symbol,name,exchange,market,list_status,list_date,delist_date",
@@ -33,7 +34,7 @@ FIELDS = {
     "suspend_d": "ts_code,trade_date,suspend_type,suspend_timing",
     "namechange": "ts_code,name,start_date,end_date,ann_date,change_reason",
     "forecast": "ts_code,ann_date,end_date,type,p_change_min,p_change_max,net_profit_min,net_profit_max,first_ann_date,summary",
-    "express": "ts_code,ann_date,end_date,revenue,n_income,diluted_eps,perf_summary",
+    "express": LEGACY_EXPRESS_FIELDS + ",yoy_net_profit,yoy_dedu_np",
     "disclosure_date": "ts_code,ann_date,end_date,pre_date,actual_date,modify_date",
     "report_rc": "ts_code,report_date,quarter,np,eps,create_time",
 }
@@ -100,10 +101,11 @@ def month_windows(first: date, last: date) -> Iterable[tuple[date, date]]:
 class Chunk:
     api: str
     args: tuple[tuple[str, str], ...]
+    fields_override: str | None = None
 
     @property
     def fields(self) -> str:
-        return FIELDS[self.api.removesuffix("_vip")]
+        return self.fields_override or FIELDS[self.api.removesuffix("_vip")]
 
     @property
     def request(self) -> dict:
@@ -126,6 +128,7 @@ class Receipt:
     response_sha256: str
     fields: tuple[str, ...]
     items: tuple[tuple, ...] = field(repr=False)
+    request_fields: str | None = None
 
     @property
     def usable(self) -> bool:
@@ -152,6 +155,10 @@ class Archive:
             return self._loaded[item.key]
         path = self.directory / f"{item.key}.json"
         if not path.exists():
+            if (item.api in {"express", "express_vip"} and item.fields_override is None
+                    and "offset" not in dict(item.args)):
+                # Resume from the original signed request when older evidence exists.
+                return self.get(replace(item, fields_override=LEGACY_EXPRESS_FIELDS))
             return None
         if _linked(self.directory) or _linked(path):
             raise EvidenceError("Linked archive files are forbidden")
@@ -175,7 +182,7 @@ class Archive:
         if capture.utcoffset() != timedelta(0):
             raise EvidenceError("Raw capture clock must be UTC")
         result = Receipt(data["status"], data["captured_at"], data["truncated"],
-                         data["response_sha256"], tuple(fields), tuple(map(tuple, items)))
+                         data["response_sha256"], tuple(fields), tuple(map(tuple, items)), item.fields)
         self._loaded[item.key] = result
         return result
 
@@ -224,6 +231,7 @@ def paged_chunks(archive: Archive, root: Chunk) -> tuple[list[Chunk], list[Recei
     if not receipt.truncated:
         return parts, [receipt]
     width = CAPS.get(root.api, len(receipt.items))
+    requested_fields = receipt.request_fields or root.fields
     seen = set()
     offset = 0
     while receipt is not None and receipt.status != "permission_denied":
@@ -239,8 +247,11 @@ def paged_chunks(archive: Archive, root: Chunk) -> tuple[list[Chunk], list[Recei
         if not receipt.items or width < 1:
             raise EvidenceError(f"{root.api} signalled truncation without rows")
         offset += len(receipt.items)
-        parts.append(chunk(root.api, **dict(root.args), limit=str(width), offset=str(offset)))
-        receipt = archive.get(parts[-1])
+        page = chunk(root.api, **dict(root.args), limit=str(width), offset=str(offset))
+        if requested_fields != page.fields:
+            page = replace(page, fields_override=requested_fields)
+        parts.append(page)
+        receipt = archive.get(page)
     return parts, None
 
 
