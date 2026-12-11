@@ -83,6 +83,7 @@ def _load_unbounded_sessions() -> dict:
     for item in json.loads(path.read_bytes()):
         key = date.fromisoformat(item["trade_date"]), code_of(item["ts_code"])
         if (key in entries or not isinstance(item["suspended_at_open"], bool)
+                or not isinstance(item.get("block_opening", False), bool)
                 or not all(re.fullmatch(r"[a-f0-9]{64}", item[field]) for field in ("daily_sha256", "limit_sha256"))
                 or not all(item[field].startswith("https://") for field in ("limit_notice", "opening_notice"))):
             raise EvidenceError("Invalid verified unbounded session")
@@ -809,7 +810,10 @@ def build_daily_rows(
         if ipo_unbounded:
             cleanup["ipo_unbounded_sessions"] = [ipo_unbounded[code] for code in sorted(ipo_unbounded)]
         opening_stops = set(ipo_unbounded) | {code for code, at_open in partial_halts.items() if at_open}
-        opening_stops.update(code for code, evidence in verified_unbounded.items() if evidence["suspended_at_open"])
+        opening_stops.update(
+            code for code, evidence in verified_unbounded.items()
+            if evidence["suspended_at_open"] or evidence.get("block_opening", False)
+        )
         if full_market:
             st_part = daily_chunk("stock_st", day)
             st_reply = archive.get(st_part)

@@ -333,7 +333,7 @@ def test_verified_code_change_relabels_only_valid_boards_with_equal_traded_bars(
     assert records["stk_limit"] == {old: known} and "relabelled_stk_limit_sha256" not in audit
 
 
-@pytest.mark.parametrize("board_evidence", ["bounded", "missing", "verified_unbounded", "changed_row"])
+@pytest.mark.parametrize("board_evidence", ["bounded", "missing", "verified_unbounded", "verified_unbounded_block_open", "changed_row"])
 def test_lagged_monthly_delisting_and_forward_transition_preserve_membership(tmp_path, monkeypatch, board_evidence):
     from alpha_lake import step1b_daily
 
@@ -368,12 +368,15 @@ def test_lagged_monthly_delisting_and_forward_transition_preserve_membership(tmp
         bounds = [{**r, "up_limit": 11, "down_limit": 9} for r in rows
                   if not (board_evidence == "missing" and day == effective and r["ts_code"] == B)]
         add(archive, daily_chunk("stk_limit", day), bounds)
-        if day == effective and board_evidence in ("verified_unbounded", "changed_row"):
+        if day == effective and board_evidence in (
+                "verified_unbounded", "verified_unbounded_block_open", "changed_row"):
             daily_row = next(row for row in daily if row["ts_code"] == B)
             limit_row = next(row for row in bounds if row["ts_code"] == B)
             verified = {"ts_code": B, "trade_date": day.isoformat(), "daily_sha256": digest(daily_row),
-                        "limit_sha256": digest(limit_row) if board_evidence == "verified_unbounded" else "0" * 64,
-                        "suspended_at_open": True}
+                        "limit_sha256": "0" * 64 if board_evidence == "changed_row" else digest(limit_row),
+                        "suspended_at_open": board_evidence == "verified_unbounded"}
+            if board_evidence == "verified_unbounded_block_open":
+                verified["block_opening"] = True
             monkeypatch.setitem(step1b_daily.UNBOUNDED_SESSIONS, (day, B), verified)
     plan = lake_plan(archive, first, effective, (), MONTHLY_PROXY, calendar_override=calendar_days,
                      shared_names=[], periods=())
