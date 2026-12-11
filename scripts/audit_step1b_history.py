@@ -259,8 +259,10 @@ def _markdown(summaries, catalogs, refresh=None):
                     code = event["ts_code"]
                     ipo_sources["688" if code.startswith("688") else code[:2]] += 1
                 for event in day.get("verified_unbounded_sessions", []):
+                    opening = (f" [开盘或交易安排公告]({event['opening_notice']})"
+                               if event['opening_notice'] != event['limit_notice'] else "")
                     lines.append(f"- {event['trade_date']} {event['ts_code']} 无涨跌幅限制。 {detail} "
-                                 f"[交易公告]({event['limit_notice']})")
+                                 f"[交易公告]({event['limit_notice']}){opening}")
                 for event in day.get("reviewed_suspension_conflicts", []):
                     lines.append(f"- {event['trade_date']} {event['ts_code']} 停复牌冲突已核验。 {detail} "
                                  f"[停复牌公告]({event['opening_notice']})")
