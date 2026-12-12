@@ -57,6 +57,53 @@ def _strategy_tables(lines, report):
     _table(lines, ("年份", "策略", "场景", "会话数", "区间收益", "MaxDD"), sorted(annual))
 
 
+def _execution_tables(lines, report):
+    lines.extend(["## 逐日对账与受限卖出", "",
+                  "按实际成交、退市结算和持仓逐日核对现金与权益。受限卖出按尝试次数计，"
+                  "常规卖出下一会话重试，协同组合为事件临时筹资的减持委托仅当次有效。", ""])
+    audited, costs = [], []
+    portfolios = dict(report["strategies"])
+    if "track_b_capacity" in report:
+        portfolios["track_b_capacity"] = report["track_b_capacity"]
+    for key, pair in portfolios.items():
+        if "primary" not in pair:
+            continue
+        for scenario in SCENARIOS:
+            result = pair[scenario]
+            audit = result["ledger_audit"]
+            audited.append((STRATEGIES.get(key, "Track B 容量"), scenario, audit["verified_sessions"],
+                            sum(audit["restricted_sells"].values()), audit["next_session_retries"],
+                            audit["expired_funding_trims"], audit["pending_at_end"], audit["delist_settlements"]))
+            if key in ("track_b", "track_b_capacity"):
+                fees = result["fees_by_type_yuan"]
+                costs.append((f"{pair.get('capital', report['settings']['capital']):,}", scenario,
+                              _pct(result["annualized_oneway_turnover"]), _pct(result["gross_cagr"]),
+                              _pct(result["cagr"]), _pct(result["max_drawdown"]),
+                              *(f"{v:,.2f}" for v in (fees["commission"], fees["transfer_fee"],
+                                                       fees["stamp_tax"], result["slippage_yuan"]))))
+    _table(lines, ("组合", "场景", "核对日数", "受限", "重试", "筹资单失效", "期末待售", "摘牌结算"), audited)
+    if costs:
+        lines.extend(["## Track B 换手成本与容量", "",
+                      "毛 CAGR 按相同成交逐日加回费用和滑点，以前一日净权益为分母复利链接。"
+                      "费用列为全期累计元。第二档资金仅作容量敏感性核验。", ""])
+        _table(lines, ("初始资金", "场景", "年化单边换手", "毛 CAGR", "净 CAGR", "MaxDD",
+                       "佣金", "过户费", "印花税", "滑点"), costs)
+    express = report["coverage"].get("track_c", {}).get("express_by_year")
+    if express:
+        lines.extend(["## 快报同比来源", "", "按首次可交易年统计全目录快报，末列为当日入池且首发、"
+                      "衍生同比达到 30% 的 C1 信号，未要求成交。", ""])
+        _table(lines, ("年份", "快报数", "可衍生", "比例", "express_derived_yoy 信号"), [
+            (r["year"], r["publications"], r["derivable"], _pct(r["derivable"] / r["publications"]),
+             r["derived_c1_signals"]) for r in express])
+    perm = report["permutation"]
+    if perm["n_perm"]:
+        lines.extend(["## 置换检验", "",
+                      f"主场景相对指数等权基准的日收益差及 P0-3 的损失差，按 {perm['block_sessions']} 会话块置换 "
+                      f"{perm['n_perm']} 次。池内 Holm 校正，检验族大小 {report['settings']['family_size']}。", ""])
+        _table(lines, ("检验", "原始 p", "Holm p"), [
+            (k, _number(v), _number(perm["holm_p"][k])) for k, v in perm["raw_p"].items()])
+
+
 def _factor_tables(lines, court):
     lines.extend(["## Track B 单因子法庭", ""])
     if court is None:
@@ -69,11 +116,12 @@ def _factor_tables(lines, court):
     rows = []
     for factor, result in court["summary"].items():
         steps = result["monotonic_steps"]
+        q = result["annualized_quintile_excess"]
         rows.append((factor, result["ic_sessions"], _number(result["mean_rank_ic"], 4), _number(result["icir"]),
                      _number(result["hac_t"]), result["quintile_sessions"],
-                     *map(_pct, result["annualized_quintile_excess"] or [None] * 5),
+                     *map(_pct, q or [None] * 5), _pct(q[-1] - q[0] if q else None),
                      "—" if steps is None else f"{steps}/4"))
-    _table(lines, ("因子", "IC 日数", "日均 Rank IC", "ICIR", "HAC t", "分组日数", "Q1", "Q2", "Q3", "Q4", "Q5", "递增步数"), rows)
+    _table(lines, ("因子", "IC 日数", "日均 Rank IC", "ICIR", "HAC t", "分组日数", "Q1", "Q2", "Q3", "Q4", "Q5", "Q5−Q1", "递增步数"), rows)
     lines.extend(["### 截面平均秩相关", ""])
     names = court["correlation_factors"]
     _table(lines, ("因子", *names), [(name, *map(_number, values)) for name, values in zip(names, court["mean_rank_correlation"])])
@@ -102,7 +150,10 @@ def render_markdown(report):
              f" · {report['sessions']} 个交易日 · 市场 HTTP {report['market_http_requests']} 次", "",
              f"快照 `{report['snapshot_id']}`。初始资金 ¥{report['settings']['capital']:,}。"
              "主场景每侧 7 bp，压力场景每侧 14 bp 并额外延迟一会话。", ""]
+    lines.extend([f"完整 IS 覆盖 `complete_is_coverage = {str(report['complete_is_coverage']).lower()}`。"
+                  "两池均用滞后指数成分等权基准和广度。", ""])
     _strategy_tables(lines, report)
+    _execution_tables(lines, report)
     _factor_tables(lines, report.get("factor_court"))
     _regime_table(lines, report["strategies"].get("regime_p03"))
     return "\n".join(lines)

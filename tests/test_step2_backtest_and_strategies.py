@@ -71,6 +71,30 @@ def test_gold_market_fees_t1_and_locked_tail():
     assert fees(days[1], D(100_000), True) == (D(25), D(1), D(100))
     assert fees(days[2], D(100_000), True) == (D(25), D(1), D(50))
     assert sum(engine.contribution.values()) == engine.ledger[-1]["equity"] - engine.capital
+    audit = protocol.reconcile(engine)
+    assert audit["restricted_sells"] == {"t_plus_one": 1, "limit_down": 2}
+    assert audit["next_session_retries"] == 3 and audit["pending_at_end"] == 0
+    del engine.orders[-2]
+    with pytest.raises(ValueError, match="next-session retry"):
+        protocol.reconcile(engine)
+
+
+def test_cost_attribution_reconciles_flat_price_and_identifies_cash_break():
+    days = (date(2021, 1, 4), date(2022, 1, 4))
+    engine = Engine(days, lambda *_: Bar(10, 10, 1, limit_status="unbounded"), capital=20_000)
+    engine.start(0)
+    assert engine.buy("portfolio", "000001.SZ", 1_500) == "filled"
+    engine.close()
+    engine.start(1)
+    assert engine.exit("portfolio", "000001.SZ") == "filled"
+    engine.close()
+    metrics, _ = protocol.performance(engine, [0.0, 0.0])
+    assert metrics["gross_cagr"] == pytest.approx(0)
+    assert metrics["cagr"] < 0 and metrics["slippage_yuan"] == 1.4
+    assert metrics["fees_by_type_yuan"] == {"commission": 10, "transfer_fee": .02, "stamp_tax": 1}
+    engine.ledger[0]["cash"] += D(".01")
+    with pytest.raises(ValueError, match="mismatch"):
+        protocol.reconcile(engine)
 
 
 def test_gold_lots_proxy_settlement_and_physical_sell():
@@ -131,6 +155,7 @@ def test_delisting_settlement_uses_last_valid_close_and_clears_pending_exit():
     assert engine.ledger[-1]["cash"] == engine.ledger[-1]["equity"] == expected
     assert engine.contribution[code] == expected - engine.capital
     assert [order["status"] for order in engine.orders] == ["filled", "limit_down", "delist_settlement", "delisted"]
+    assert protocol.reconcile(engine)["delist_settlements"] == 1
 
 
 def test_hard_entry_cap_includes_all_cohorts_and_fees():
@@ -332,7 +357,8 @@ def test_smoke_cli_generates_markdown_verdict(tmp_path, monkeypatch):
     snapshot = tmp_path / "snapshot"
     snapshot.mkdir()
     out = tmp_path / "output"
-    args = ["--snapshot-dir", str(snapshot), "--output-dir", str(out), "--mode", "smoke", "--blend-events", "c1_c2"]
+    args = ["--snapshot-dir", str(snapshot), "--output-dir", str(out), "--mode", "smoke", "--blend-events", "c1_c2",
+            "--capacity-capital", "2000000"]
     assert runner(args) == 0
     markdown = (out / "report.md").read_text(encoding="utf-8")
     report = json.loads((out / "report.json").read_bytes())
@@ -341,11 +367,28 @@ def test_smoke_cli_generates_markdown_verdict(tmp_path, monkeypatch):
         assert section in markdown
     for scenario in ("primary", "stress"):
         assert f"| Track B+C 协同 | {scenario} |" in markdown
+        assert f"| 2,000,000 | {scenario} |" in markdown
+        assert report["track_b_capacity"][scenario]["ledger_audit"]["verified_sessions"] == 47
+        assert (out / f"track_b_capacity_{scenario}_ledger.json").is_file()
         assert f"| 池等权基准 | {scenario} |" in markdown
         assert (out / f"track_bc_blend_{scenario}_ledger.json").is_file()
     assert report["settings"]["blend_events"] == "c1_c2"
     assert report["market_http_requests"] == 0
     assert report["strategies"]["track_bc_blend"]["primary"]["annual"][0]["year"] == 2022
+
+
+def test_pinned_is_identity_rejects_a_different_verified_snapshot(tmp_path, monkeypatch):
+    runner = runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts" / "run_step2_research.py"))["main"]
+    market = make_market(47)
+    market.manifest = {"snapshot_id": "other"}
+    monkeypatch.setitem(runner.__globals__, "read_market", lambda *args, **kwargs: market)
+    out = tmp_path / "wrong-snapshot"
+    snapshot = tmp_path / "snapshot"
+    snapshot.mkdir()
+    with pytest.raises(ValueError, match="snapshot identity"):
+        runner(["--mode", "is-only", "--snapshot-dir", str(snapshot), "--expected-snapshot-id", "pinned",
+                "--output-dir", str(out)])
+    assert not out.exists()
 
 
 def test_c1_abandons_limit_up_and_c2_spends_both_queue_sessions():

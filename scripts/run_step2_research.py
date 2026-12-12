@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import math
 from dataclasses import asdict
+from collections import Counter
 from datetime import datetime, UTC
 from pathlib import Path
 
@@ -27,6 +28,8 @@ def parse_args(argv=None):
     cli.add_argument("--mode", choices=("is-only", "smoke"), default="is-only")
     cli.add_argument("--universe", choices=("index_proxy", "rule_pool"), default="index_proxy")
     cli.add_argument("--capital", type=int, default=450_000)
+    cli.add_argument("--capacity-capital", type=int, help="Descriptive Track B replay at a second capital level")
+    cli.add_argument("--expected-snapshot-id", help="Require this verified snapshot before running an IS baseline")
     cli.add_argument("--min-amount", type=float, default=30_000_000, help="Track B minimum 20-session ADV in yuan")
     cli.add_argument("--hold-sessions", type=int, choices=(15, 20), default=15)
     cli.add_argument("--c2-volume-multiple", type=float, default=1.0)
@@ -36,6 +39,10 @@ def parse_args(argv=None):
     cli.add_argument("--is-lock", type=Path)
     cli.add_argument("--run-oos", action="store_true")
     args = cli.parse_args(argv)
+    if args.expected_snapshot_id and (args.run_oos or args.mode != "is-only"):
+        cli.error("--expected-snapshot-id pins an IS-only run")
+    if args.capacity_capital is not None and (args.capacity_capital < 1 or args.strategy not in {"track_b", "all"}):
+        cli.error("Capacity replay requires Track B and a positive amount")
     if args.run_oos != bool(args.is_lock) or (args.run_oos and args.mode == "smoke"):
         cli.error("OOS requires both --is-lock and --run-oos, and is unavailable in smoke mode")
     if args.capital < 1 or not math.isfinite(args.min_amount) or args.min_amount < 0:
@@ -89,6 +96,8 @@ def main(argv=None):
         "strategy", "universe", "capital", "min_amount", "hold_sessions",
         "c2_volume_multiple", "blend_events", "n_perm", "family_size",
     )}
+    if args.capacity_capital is not None:
+        settings["capacity_capital"] = args.capacity_capital
     output = (args.output_dir or Path("step2-output") / datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")).resolve()
     snapshot = args.snapshot_dir.resolve(strict=True)
     require_writable_research_path(output, snapshot)
@@ -105,6 +114,8 @@ def main(argv=None):
         through = None
     needs_events = args.strategy in {"all", "track_c", "track_bc_blend"}
     market = read_market(snapshot, through=through, universe=args.universe, include_events=needs_events)
+    if args.expected_snapshot_id and market.manifest["snapshot_id"] != args.expected_snapshot_id:
+        raise ValueError("Unexpected IS snapshot identity")
     start = next((i for i, day in enumerate(market.sessions)
                   if day >= (p.OOS_START if args.run_oos else p.IS_START)), len(market.sessions))
     if len(market.sessions) == start:
@@ -149,20 +160,31 @@ def main(argv=None):
         report["coverage"]["track_b_ranked_sessions"] = sum(int(table["rank"].notna().any()) for table in ranked[start:])
 
     if args.strategy in {"all", "track_b"}:
-        def b_runs(excluded):
-            primary, tape = track_b.run(market, ranked, start=start, capital=args.capital, excluded=excluded)
-            stress, _ = track_b.run(market, ranked, start=start, capital=args.capital, scenario="stress", rotations=tape)
+        def b_runs(excluded, capital=args.capital, name="track_b"):
+            primary, tape = track_b.run(market, ranked, start=start, capital=capital, excluded=excluded)
+            stress, _ = track_b.run(market, ranked, start=start, capital=capital, scenario="stress", rotations=tape)
             if not excluded:
-                write(output, "track_b_signals.json", [
+                write(output, f"{name}_signals.json", [
                     {**asdict(intent), "signal_session": primary.sessions[intent.signal_at]}
                     for intent in tape
                 ])
             return primary, stress
 
         strategies["track_b"], raw["track_b"] = _track_report(output, "track_b", b_runs, reference, n_perm)
+        if args.capacity_capital is not None:
+            capacity = report["track_b_capacity"] = {"capital": args.capacity_capital}
+            for engine in b_runs((), args.capacity_capital, "track_b_capacity"):
+                capacity[engine.scenario] = p.performance(engine, reference)[0]
+                write(output, f"track_b_capacity_{engine.scenario}_ledger.json", engine.audit())
     if needs_events:
         tapes, event_audit = track_c.signals(market, args.universe, volume_multiple=args.c2_volume_multiple)
         report["coverage"]["track_c"] = {"loaded_events": len(market.events), **event_audit}
+        derived = Counter(market.sessions[s.reaction].year for s in tapes["C1"]
+                          if s.reaction >= start and s.evidence_source == "express_derived_yoy")
+        report["coverage"]["track_c"]["express_by_year"] = [
+            {**row, "derived_c1_signals": derived[row["year"]]} for row in market.express_coverage
+            if row["year"] >= market.sessions[start].year
+        ]
         for track, tape in tapes.items():
             name = f"track_{track.lower()}"
             write(output, f"{name}_signals.json", track_c.signal_audit(tape, market.sessions, start))

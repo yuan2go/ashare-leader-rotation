@@ -136,6 +136,26 @@ uv run --offline python -B -X utf8 -m pytest -v tests/
 - 默认 `is-only` 仅读取截至 2022-12-31 的月度分区。覆盖完整 IS 时，运行目录签发 `is_lock.json`。显式同时传入 `--run-oos --is-lock <IS 输出目录>/is_lock.json` 才会开始 OOS。参数、代码和 IS 分区指纹须匹配，保留原签发目录及其中的 `report.json`。OOS 用全新组合并沿用 IS 特征历史，P0-3 仅用已净化的 IS 标签拟合。首次放行会写 `.oos_started`，包含失败在内的后续运行均须保留该标记。
 - 2016 年 1 月适合验证连接、时钟和账本，覆盖 20 个交易日。B 的波动要求 21 个收盘，C2 要求事件前 20 个交易日，P0-3 要求 252 日及验证期。该样本可报告 C1 订单和成交，缺少历史的路径须用独立合成测试验证。
 
+### Step 3A 七年样本内双池基线
+
+[双池结论与账本复核](reports/step3a_is_baseline.md) · [指数代理池裁决](reports/step3a_is_baseline_index_proxy/report.md) · [规则池裁决](reports/step3a_is_baseline_rule_pool/report.md)
+
+从项目根目录复核时使用新的输出目录。下面的 PowerShell 命令只挂载 2016–2022 快照，校验主清单 ID 后才开始回放。研究脚本不加载网关配置。
+
+```powershell
+$snapshot = 'data/lake/step1b_catalogs/2016-01-01-2022-12-31-0c4932fcbede084b'
+$identity = 'c9f3b0450a302500d2fa3b5507ebc5e72525df89d0b7b9925cbc79761f3d589c'
+$run = Get-Date -Format 'yyyyMMdd-HHmmss'
+foreach ($pool in 'index_proxy','rule_pool') {
+    uv run --offline python -B -X utf8 scripts/run_step2_research.py --mode is-only --snapshot-dir $snapshot --expected-snapshot-id $identity --strategy all --universe $pool --capital 450000 --capacity-capital 2000000 --blend-events c2 --n-perm 999 --family-size 5 --output-dir "step2-output/$run/$pool"
+    if ($LASTEXITCODE -ne 0) { throw "IS replay failed for $pool" }
+}
+```
+
+- 两池使用同一滞后指数等权基准及广度。每池的五项主检验为 B、C1、C2、B+C 和 P0-3，使用 20 会话分块和池内 Holm 校正。200 万元档复用因子排序，独立按资金和整手约束生成轮换与成交，仅作容量对照。
+- 成本分解按实际成交把当日佣金、过户费、印花税和滑点加回当日净权益，再除以前一日净权益，复利得到毛 CAGR。压力场景额外延迟一个会话，净收益差同时包含交易时点和成本变化。
+- 每个账本逐日复算股份、成交现金流、退市结算和总权益。常规受限卖出逐会话重试，期末未成交继续列为待售。协同组合为事件临时筹资的减持仅当次有效，受限时单列。快报可衍生比例取首次可交易日在窗口内的全目录快报，另列通过当日入池、首发和增幅条件的 C1 信号数。
+
 ## 三层契约
 
 | 层 | 数据集 | 存储分区 |

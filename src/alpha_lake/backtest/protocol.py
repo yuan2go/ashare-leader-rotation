@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections import Counter, defaultdict
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -194,6 +195,71 @@ def benchmark_performance(sessions, reference, traded_fraction, capital):
     return summary
 
 
+def reconcile(engine):
+    """Check cash flows, share counts, marks and every deferred sale on each session."""
+    cash, holdings, pending = engine.capital, {}, {}
+    blocked = Counter()
+    optional = retries = 0
+    activity = defaultdict(list)
+    for fill in engine.fills:
+        activity[fill.session].append(fill)
+    credits = defaultdict(list)
+    for settlement in engine.delist_settlements:
+        credits[settlement["session"]].append(settlement)
+    orders = defaultdict(list)
+    for order in engine.orders:
+        orders[order["session"]].append(order)
+    if tuple(r["session"] for r in engine.ledger) != engine.sessions:
+        raise ValueError("Ledger sessions differ from the replay calendar")
+    for row in engine.ledger:
+        day = row["session"]
+        for item in credits[day]:
+            if holdings.pop((item["sleeve"], item["code"]), None) != item["shares"]:
+                raise ValueError(f"Invalid delisting quantity on {day}")
+            cash += item["cash_credit"]
+        for fill in activity[day]:
+            key = fill.sleeve, fill.code
+            if fill.side == "buy" and key not in holdings:
+                holdings[key] = fill.shares
+                cash -= fill.gross
+            elif fill.side == "sell" and holdings.pop(key, None) == fill.shares:
+                cash += fill.gross + fill.proxy_settlement
+            else:
+                raise ValueError(f"Invalid share flow on {day}")
+            cash -= fill.commission + fill.transfer_fee + fill.stamp_tax
+        positions = {(p["sleeve"], p["code"]): p["shares"] for p in row["positions"]}
+        if (holdings != positions or len(positions) != len(row["positions"]) or cash < 0 or cash != row["cash"]
+                or cash + sum(p["value"] for p in row["positions"]) != row["equity"]):
+            raise ValueError(f"Cash, holdings or equity mismatch on {day}")
+        due = pending.copy()
+        for order in orders[day]:
+            if order["side"] != "sell":
+                continue
+            key = order["sleeve"], order["code"]
+            signal = order["signal_id"]
+            if key in due:
+                if due.pop(key) != signal:
+                    raise ValueError(f"Replaced a pending exit on {day}")
+                retries += 1
+            if order["status"] in ("filled", "delist_settlement"):
+                pending.pop(key, None)
+            else:
+                blocked[order["status"]] += 1
+                # A discretionary trim to fund an event expires with that funding attempt.
+                if signal.startswith("BC:fund:"):
+                    optional += 1
+                else:
+                    pending[key] = signal
+        if due or pending.keys() != {(p["sleeve"], p["code"]) for p in row["positions"] if p["exit_pending"]}:
+            raise ValueError(f"Missing restricted exit or next-session retry on {day}")
+    if (sum(engine.contribution.values()) != row["equity"] - engine.capital
+            or retries + optional + len(pending) != sum(blocked.values())):
+        raise ValueError("Unreconciled attribution or restricted sells")
+    return {"verified_sessions": len(engine.ledger), "restricted_sells": dict(blocked),
+            "next_session_retries": retries, "expired_funding_trims": optional,
+            "pending_at_end": len(pending), "delist_settlements": len(engine.delist_settlements)}
+
+
 def performance(engine, reference):
     equity = np.array([float(row["equity"]) for row in engine.ledger])
     initial = float(engine.capital)
@@ -207,10 +273,21 @@ def performance(engine, reference):
     active = returns - reference
     tracking = float(active.std(ddof=1)) if len(active) > 1 else 0
     gross = float(sum(fill.gross for fill in engine.fills))
-    charges = float(sum(fill.commission + fill.transfer_fee + fill.stamp_tax for fill in engine.fills))
+    costs = {name: float(sum(getattr(fill, name) for fill in engine.fills))
+             for name in ("commission", "transfer_fee", "stamp_tax")}
+    charges = sum(costs.values())
     slippage = float(sum(fill.slippage for fill in engine.fills))
+    # Geometrically link before-cost returns on the same actual positions and
+    # previous net equity. No hypothetical extra purchases with rebated fees.
+    by_day = defaultdict(Decimal)
+    for fill in engine.fills:
+        by_day[fill.session] += fill.commission + fill.transfer_fee + fill.stamp_tax + fill.slippage
+    rebates = np.array([float(by_day[day]) for day in engine.sessions])
+    gross_growth = np.prod((equity + rebates) / np.r_[initial, equity[:-1]])
     codes, concentration = top_three(engine)
     return {**summary,
+        "gross_cagr": gross_growth ** (1 / years) - 1 if years else None,
+        "fees_by_type_yuan": costs, "ledger_audit": reconcile(engine),
         "annualized_oneway_turnover": gross / (2 * equity.mean()) * SESSIONS_PER_YEAR / len(returns),
         "gross_traded_yuan": gross, "fees_yuan": charges, "slippage_yuan": slippage,
         "fees_to_traded_notional": charges / gross if gross else None,
