@@ -1,15 +1,16 @@
 """Documentation-gated availability sampling. No return series or strategy inputs."""
 
-from collections import defaultdict
-from datetime import UTC, date, datetime
+from collections import Counter, defaultdict
+from datetime import UTC, date, datetime, time
 from hashlib import sha256
 import json
-from math import ceil
 import re
 
 import requests
 
-from .base import AuthError, EndpointUnavailableError, GatewayPayloadError, RateLimitError
+from ..config import SHANGHAI
+from .base import (AuthError, EndpointUnavailableError, GatewayPayloadError, RateLimitError,
+                   RawEnvelope, canonical, digest)
 from .ths_financial import GROUP_LIMITS, HOST, rows_of
 
 DATES = ("2016-01-15", "2018-06-15", "2020-07-15", "2022-06-15", "2024-02-05", "2026-11-20")
@@ -17,6 +18,10 @@ SNAPSHOT = "/api/a-share/prices/snapshot"
 BOARD = "/api/a-share/special-data/dragon-tiger-list"
 UP = "/api/a-share/special-data/limit-up-pool"
 INDEX = "/api/a-share-index/catalog/ths-index-list"
+MEMBERS = "/api/a-share-index/constituents/ths-stock-list"
+ACTION = "/api/a-share/corporate-actions/adjustment-factors"
+DOWN = "/api/a-share/special-data/limit-down-pool"
+BREAK = "/api/a-share/special-data/limit-break-pool"
 NAMES = {"A": "龙虎榜", "B": "涨跌停与炸板", "C": "行业与概念", "D": "公司行动"}
 PATH = re.compile(r"/api/[a-z0-9_-]+(?:/[a-z0-9_-]+)+")
 DAY_KEYS = ("trade_date", "date", "tradeDate", "query_date", "trading_date")
@@ -47,6 +52,17 @@ def documents():
 
 def contracts(texts):
     """Bind parameter evidence to the cited path, never send a constructed endpoint."""
+    # Only parse GET signature blocks and their own query tables in the full reference.
+    full = texts.get("llms-full.txt", "")
+    if full:
+        parts = re.split(r"(?m)^GET (/api/[\w/-]+)[ \t]*\r?$", full)
+        result = {}
+        for path, part in zip(parts[1::2], parts[2::2]):
+            section = re.split(r"(?m)^#{2,4} 请求示例", part, maxsplit=1)[0]
+            fields = re.findall(r"(?m)^\|\s*\x60(\w+)\x60\s*\|\s*query\s*\|.*$", section)
+            if fields:
+                result[path] = "\n".join(line for line in section.splitlines() if "| query |" in line)
+        return result
     sections = defaultdict(list)
     for text in texts.values():
         active = None
@@ -75,6 +91,9 @@ def choose(spec, pattern):
 
 
 def historical(section, day):
+    if parameter(section, ["date_ms"]):
+        midnight = datetime.combine(date.fromisoformat(day), time.min, SHANGHAI)
+        return {"date_ms": int(midnight.timestamp() * 1000), "page": 1, "size": 200}
     key = parameter(section, DAY_KEYS)
     if not key:
         return None
@@ -84,6 +103,8 @@ def historical(section, day):
 
 def _date(value):
     try:
+        if isinstance(value, int) and 100_000_000_000 < abs(value) < 10_000_000_000_000:
+            return datetime.fromtimestamp(value / 1000, SHANGHAI).date().isoformat()
         return date.fromisoformat(str(value)[:10]).isoformat()
     except ValueError:
         return None
@@ -91,7 +112,12 @@ def _date(value):
 
 def describe(receipt, rows, anchor):
     keys = sorted({k for row in rows for k in row})
-    valid = {k: sum(row.get(k) not in (None, "", "--", "N/A", "null") for row in rows) for k in keys}
+    def present(value):
+        if isinstance(value, str):
+            return value.strip().lower() not in ("", "--", "n/a", "null")
+        return value is not None and value != [] and value != {}
+
+    valid = {k: sum(present(row.get(k)) for row in rows) for k in keys}
     coverage = {k: n / len(rows) for k, n in valid.items()}
     date_fields = {}
     for key in keys:
@@ -99,45 +125,144 @@ def describe(receipt, rows, anchor):
             values = sorted({day for row in rows if (day := _date(row.get(key)))})
             if values:
                 date_fields[key] = [values[0], values[-1]]
+    data = receipt.payload.get("data")
+    data = data if isinstance(data, dict) else {}
+    echoed = _date(data.get("trade_date"))
+    ready = _date(data.get("timestamp"))
+    if echoed:
+        date_fields["trade_date"] = [echoed, echoed]
     trading = [span for k, span in date_fields.items() if k in (*DAY_KEYS, "交易日", "交易日期", "日期")]
     pagination = {}
-    for obj in (receipt.payload, receipt.payload.get("data")):
+    for obj in (receipt.payload, data, data.get("pagination")):
         if isinstance(obj, dict):
             pagination.update({k: v for k, v in obj.items() if re.fullmatch(
-                "page|pages|page_size|pageSize|limit|offset|has_more|hasMore|total|total_count", k)
+                "page|size|pages|page_size|pageSize|limit|offset|has_more|hasMore|total|total_count", k)
                 and type(v) in (int, bool)})
-    return {"http_status": receipt.http_status, "code": receipt.business_code, "rows": len(rows),
+    details = {}
+    if receipt.endpoint == ACTION:
+        events = [(_date(row.get("ex_date_ms")), row) for row in rows]
+        dated = [(day, row) for day, row in events if day]
+        window = [(d, r) for d, r in dated if "2016-01-01" <= d <= "2026-11-30"]
+        observed = datetime.fromisoformat(receipt.fetched_at_utc).astimezone(SHANGHAI).date().isoformat()
+        details = {"window_events": len(window), "post_fetch_ex_dates": sorted(d for d, _ in dated if d > observed),
+                   "window_first": min((d for d, _ in window), default=None),
+                   "window_last": max((d for d, _ in window), default=None),
+                   "window_cash_positive": sum(float(r.get("dividend_per_share") or 0) > 0 for _, r in window),
+                   "window_bonus_positive": sum(float(r.get("per_share_bonus") or 0) > 0 for _, r in window),
+                   "duplicate_dates": len(dated) - len({d for d, _ in dated})}
+    if receipt.endpoint == BOARD:
+        details.update(delisting_label_rows=sum("退" in str(r.get("name", "")) for r in rows),
+                       missing_thscode_tickers=sorted({r["ticker"] for r in rows if not r.get("thscode") and r.get("ticker")}),
+                       unique_tickers=len({r["ticker"] for r in rows if r.get("ticker")}))
+    return {**details, "http_status": receipt.http_status, "code": receipt.business_code, "rows": len(rows),
+            "fetched_at_utc": receipt.fetched_at_utc, "non_null": valid,
             "sha256": receipt.response_sha256, "fields": coverage, "dates": date_fields,
+            "trade_date": echoed, "timestamp_day": ready,
+            "echoed_board": data.get("board_type"), "echoed_code": data.get("thscode"),
+            "groups": len(data.get("hot_money_items") or []), "source_count": data.get("count"),
+            "unique_stocks": len({r["thscode"] for r in rows if r.get("thscode")}),
+            "cash_positive": sum(float(row.get("dividend_per_share") or 0) > 0 for row in rows),
+            "bonus_positive": sum(float(row.get("per_share_bonus") or 0) > 0 for row in rows),
             "anchor_match": (all(pair == [anchor, anchor] for pair in trading) if anchor and trading else None),
             "pagination": pagination, "known_delisted_seen": any(
-                str(v).split(".")[0] == KNOWN_DELISTED for row in rows for v in row.values())}
+                str(row.get(k)).split(".")[0] == KNOWN_DELISTED for row in rows for k in ("thscode", "ticker"))}
+
+
+class ProbeLog:
+    """Replay by exact endpoint and arguments. Charge each attempt before transport, across invocations."""
+
+    def __init__(self, api):
+        self.api = api
+        self.cache, self.spent = {}, set()
+        self.records = []
+        if api.archive_root is None:
+            return
+        folder = api.archive_root / "ths_financial/probe"
+        self.log = folder / "attempts"
+        if self.log.resolve() != self.log.absolute():
+            raise ValueError("Redirected probe journal")
+        self.log.mkdir(parents=True, exist_ok=True)
+        for i, path in enumerate(sorted(self.log.glob("*.json")), 1):
+            record = json.loads(path.read_bytes())
+            if path.stem != f"{i:03}" or record["group"] not in GROUP_LIMITS:
+                raise ValueError("Invalid attempt journal")
+            self.spent.add(record["request"])
+            self.records.append(record)
+        counts = Counter(r["group"] for r in self.records)
+        if len(self.records) > api.limiter.limit or any(counts[k] > v for k, v in GROUP_LIMITS.items()):
+            raise ValueError("Attempt budget already exceeded")
+        api.limiter.count = len(self.records)
+        api.counts.update(counts)
+        if self.records:
+            api.limiter.last = api.limiter.clock()
+        for path in sorted(folder.glob("*.json")):
+            receipt = RawEnvelope.replay(path)
+            key = digest([receipt.endpoint, receipt.params])
+            if key not in self.spent or receipt.provider != "ths_financial":
+                raise ValueError("Unaccounted receipt")
+            old = self.cache.get(key)
+            if old is None or old.fetched_at_utc < receipt.fetched_at_utc:
+                self.cache[key] = receipt
+        api.before_request = self.reserve
+
+    def reserve(self, group, endpoint, params):
+        fingerprint = digest([endpoint, params])
+        record = {"group": group, "request": fingerprint, "utc": datetime.now(UTC).isoformat()}
+        with (self.log / f"{len(self.records) + 1:03}.json").open("xb") as stream:
+            stream.write(canonical(record))
+        self.records.append(record)
+        self.spent.add(fingerprint)
 
 
 class Survey:
     def __init__(self, client, spec):
         self.api, self.spec = client, spec
+        self.log = ProbeLog(client)
         self.samples = defaultdict(list)
         self.notes = defaultdict(list)
 
     def ask(self, group, path, params, anchor=None):
-        if self.api.counts[group] >= GROUP_LIMITS[group]:
+        key = digest([path, params])
+        if key not in self.log.spent and self.api.counts[group] >= GROUP_LIMITS[group]:
             self.notes[group].append("分组请求预算已用尽")
             return []
         if path not in self.spec or params is None or any(
                 not parameter(self.spec[path], [key]) for key in params):
             self.notes[group].append("官方清单未能唯一确认路径或参数，未调用")
             return []
-        sample = {"endpoint": path, "params": params, "anchor": anchor}
+        sample = {"endpoint": path, "params": params, "anchor": anchor, "request": key}
         self.samples[group].append(sample)
         try:
-            receipt = self.api.get(path, params, group=group)
+            receipt = self.log.cache.get(key)
+            if receipt is None:
+                if key in self.log.spent:
+                    # One snapshot, up to two transport retries across interrupted invocations.
+                    if group != "auth" or self.api.counts[group] >= GROUP_LIMITS[group]:
+                        sample["error"] = "NoReceipt"
+                        return []
+                    self.api.limiter.sleep(2 ** (self.api.counts[group] - 1))
+                receipt = self.api.get(path, params, group=group)
+                self.log.cache[key] = receipt
+            elif receipt.http_status != 200 or type(receipt.business_code) is not int or receipt.business_code != 0:
+                raise GatewayPayloadError("Cached gateway error")
             rows = rows_of(receipt.payload)
             sample.update(describe(receipt, rows, anchor))
             return rows
         except AuthError:
             raise
         except (EndpointUnavailableError, RateLimitError, GatewayPayloadError) as exc:
+            receipt = self.log.cache.get(key) or self.api.last_receipt
+            if receipt and (receipt.endpoint, receipt.params) == (path, params):
+                self.log.cache[key] = receipt
+                sample.update(http_status=receipt.http_status, code=receipt.business_code,
+                              sha256=receipt.response_sha256, fetched_at_utc=receipt.fetched_at_utc)
+                message = receipt.payload.get("message")
+                if message in ("date must be within one year", "Invalid parameter format",
+                               "Unknown thscode: 000748.SZ"):
+                    sample["message"] = message
             sample["error"] = type(exc).__name__
+            if isinstance(exc, EndpointUnavailableError) and receipt is None:
+                sample["transport"] = str(exc)
             return []
 
     def boards(self):
@@ -156,8 +281,8 @@ class Survey:
         self.notes["A"].append("抽样未见退市股不能证明存在幸存者偏差，见到个例也不能排除该偏差")
 
     def limits(self):
-        paths = (UP, choose(self.spec, r"limit-down-pool|跌停池"),
-                 choose(self.spec, r"(?:broken|break|failed|open)-limit(?:-up)?-pool|炸板池"))
+        paths = (UP, DOWN if DOWN in self.spec else choose(self.spec, r"limit-down-pool|跌停池"),
+                 BREAK if BREAK in self.spec else choose(self.spec, r"broken-limit-up-pool|炸板池"))
         for path in paths:
             if path not in self.spec:
                 self.notes["B"].append("清单未唯一定位一个池，未请求")
@@ -168,11 +293,11 @@ class Survey:
 
     def classifications(self):
         text = self.spec.get(INDEX, "")
-        key = parameter(text, ("index_type", "type", "category", "indexType"))
-        member = choose(self.spec, r"ths.*(?:constituent|member|component)|同花顺.*成分")
+        key = parameter(text, ("tag", "index_type", "type", "category", "indexType"))
+        member = MEMBERS if MEMBERS in self.spec else choose(self.spec, r"ths.*(?:constituent|member|component)|同花顺.*成分")
         member_text = self.spec.get(member, "")
         code_key = parameter(member_text, CODE_KEYS)
-        for kind in ("industry", "concept"):
+        for kind in ("industry", "cn_concept" if key == "tag" else "concept"):
             if not key or not parameter(text, [kind]):
                 self.notes["C"].append(f"未核实 {kind} 分类参数")
                 continue
@@ -197,74 +322,65 @@ class Survey:
         self.notes["C"].append("未独立核实历史生效、剔除及可见时点前禁止历史行业归因")
 
     def actions(self):
-        path = choose(self.spec, r"dividend|分红送转|分红配股|权益分派")
+        path = ACTION if ACTION in self.spec else choose(self.spec, r"dividend|分红送转|分红配股|权益分派")
         section = self.spec.get(path, "")
         key = parameter(section, CODE_KEYS)
         if not key:
             self.notes["D"].append("未唯一确认分红端点及证券参数")
             return
-        for code in ("600519.SH", "000748.SZ"):
+        for code in ("600519.SH", "000001.SZ", "000748.SZ"):
             params = {key: code}
             if all(parameter(section, [k]) for k in ("start_date", "end_date")):
                 params.update(start_date="2016-01-01", end_date="2026-11-30")
             self.ask("D", path, params)
         self.notes["D"].append("抽样无法验证完整分红、送转和退市链，保留现有复权口径")
 
-
     def assessment(self, group):
-        samples = self.samples[group]
-        usable = [r for r in samples if r.get("rows") and r.get("anchor_match") is not False]
-        observed = [r["anchor"] for r in usable if r["anchor"] and r["anchor_match"]]
-        if group == "D":
-            observed.extend(lo for r in usable for key, (lo, _) in r["dates"].items()
-                            if re.search(r"除权|除息|ex_?date", key, re.I))
-        first = min(observed, default=None)
-        budget = {"A": "约 7,926 次，3 类榜单 × 2,642 日 × 每日 1 页",
-                  "B": "约 7,926 次，3 个独立池 × 2,642 日 × 每日 1 页",
-                  "C": "按日快照约 2,642 × 每日指数数 × 页数，完整变更表约指数数 × 页数",
-                  "D": "全历史单股查询约证券数 × 页数，若逐年则再乘 11"}[group]
-        pages = []
-        for r in usable:
-            meta = r["pagination"]
-            total = meta.get("total") or meta.get("total_count")
-            if total:
-                pages.append(ceil(total / r["rows"]))
-        notes = list(dict.fromkeys(self.notes[group]))
-        if not observed:
-            notes.append("未取得可核实的历史日期，不能从非空返回推断最早覆盖年份")
-        if pages:
-            notes.append(f"按样本总数与返回行数估算，单次查询需 {min(pages)} 至 {max(pages)} 页")
-        return {"name": NAMES[group], "attempts": self.api.counts[group], "first_verified": first,
-                "earliest_verified_year": int(first[:4]) if first else None,
-                "verdict": "PARTIAL" if usable and group != "C" else "NO-GO",
-                "pit": "NO-GO for historical PIT industry" if group == "C" else "公告和版本时钟未验证",
-                "estimated_backfill": budget, "notes": notes, "samples": samples}
+        from .ths_assessment import assess
+        return assess(group, self.samples[group], self.api.counts[group], self.notes[group])
 
 
-def render(result):
-    lines = ["# 同花顺历史数据能力探针", f"实发数据请求 {result['requests']} 次，包含重试。"
-             "仅核验接口和字段。最早日期为已核实样本下界，回填预算按每年 242 个交易日粗估，"
-             "实际页数及重试另计。", "## 官方契约", *[f"- [{k}]({HOST}/{k}) · SHA-256 {v}"
-             for k, v in result["documentation"].items()]]
-    for name, domain in result["domains"].items():
-        label = "🔴 **NO-GO for historical PIT industry**" if name == "C" else domain["pit"]
-        lines.extend([f"## {name} · {domain['name']} · {domain['verdict']}", label,
-                      f"最早核实日期 {domain['first_verified'] or '未确认'}。实发 {domain['attempts']} 次。"
-                      f"估算回填 {domain['estimated_backfill']}。", *domain["notes"]])
-        for row in domain["samples"]:
-            lines.append(f"### {row['endpoint']} " + json.dumps(row["params"], ensure_ascii=False))
-            if "error" in row:
-                lines.append("请求未完成，错误类型为 " + row["error"])
-                continue
-            lines.append(f"返回 {row['rows']} 行。锚点匹配 {row['anchor_match']}。"
-                         f"已知退市样本 000748 命中 {row['known_delisted_seen']}。"
-                         f"分页证据 {row['pagination']}。")
-            lines.append("、".join(f"{k} {rate:.1%}" for k, rate in row["fields"].items()))
-    return "\n\n".join(lines) + "\n"
+class Replay:
+    """No key or HTTP session. Abort on an unrecorded query."""
+
+    def __init__(self, root):
+        from .base import RateLimiter
+        self.archive_root = root / "data/raw"
+        self.limiter = RateLimiter()
+        self.counts = dict.fromkeys(GROUP_LIMITS, 0)
+        self.last_receipt = None
+
+    def get(self, *args, **kwargs):
+        raise ValueError("Missing offline receipt")
 
 
 def probe(client, root):
-    texts = documents()
+    folder = root / "data/raw/ths_financial/contracts"
+    names = ("llms.txt", "llms-full.txt")
+    if all((folder / name).is_file() for name in names):
+        texts = {k: (folder / k).read_bytes().decode("utf-8-sig") for k in names}
+        # Check the public catalog on the same TLS connection before sending credentials.
+        # A completely archived run remains offline.
+        stored = root / "data/raw/ths_financial/probe"
+        if not isinstance(client, Replay) and not any(stored.glob("*.json")):
+            for attempt in range(3):
+                try:
+                    response = client.session.get(HOST + "/llms.txt", timeout=(15, 45), allow_redirects=False)
+                    break
+                except requests.ConnectionError:
+                    if attempt == 2:
+                        raise EndpointUnavailableError("Documentation transport failed") from None
+                    client.limiter.sleep(2 ** attempt)
+            if response.status_code != 200 or response.content.decode("utf-8-sig") != texts["llms.txt"]:
+                raise EndpointUnavailableError("Public contract index changed")
+    elif isinstance(client, Replay):
+        raise ValueError("Missing offline contract")
+    else:
+        texts = documents()
+        if "llms-full.txt" in texts:
+            folder.mkdir(parents=True, exist_ok=True)
+            for name, text in texts.items():
+                (folder / name).write_bytes(text.encode("utf-8"))
     spec = contracts(texts)
     if not parameter(spec.get(SNAPSHOT, ""), ["thscodes"]):
         raise EndpointUnavailableError("Cannot verify official snapshot contract")
@@ -275,14 +391,18 @@ def probe(client, root):
         survey.limits()
         survey.classifications()
         survey.actions()
+    from .ths_assessment import render, timing
+    stamps = [v.fetched_at_utc for v in survey.log.cache.values()]
     result = {"status": "measured" if connected else "snapshot_unconfirmed",
-              "fetched_at_utc": datetime.now(UTC).isoformat(), "requests": client.limiter.count,
-              "budget": GROUP_LIMITS, "snapshot": survey.samples["auth"],
+              "fetched_at_utc": max(stamps, default=None), "requests": client.limiter.count,
+              "attempts": survey.log.records, "timing": timing(survey.log.records),
+              "receipt_count": len(survey.log.cache), "budget": GROUP_LIMITS,
+              "snapshot": survey.samples["auth"],
               "documentation": {name: sha256(text.encode()).hexdigest() for name, text in texts.items()},
               "domains": {group: survey.assessment(group) for group in NAMES}}
     output = root / "reports"
     output.mkdir(exist_ok=True)
     (output / "probe_ths_alpha.json").write_text(
-        json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    (output / "probe_ths_alpha.md").write_text(render(result), encoding="utf-8")
+        json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8", newline="\n")
+    (output / "probe_ths_alpha.md").write_text(render(result), encoding="utf-8", newline="\n")
     return result

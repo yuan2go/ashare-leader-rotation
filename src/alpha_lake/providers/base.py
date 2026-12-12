@@ -134,7 +134,7 @@ class RawEnvelope:
 class RateLimiter:
     """Reserve before each physical request, including failed attempts and retries."""
 
-    def __init__(self, limit=35, interval=.5, *, clock=time.monotonic, sleep=time.sleep):
+    def __init__(self, limit=35, interval=.5, *, clock=time.perf_counter, sleep=time.sleep):
         if type(limit) is not int or limit < 1 or not math.isfinite(interval) or interval < 0:
             raise ValueError("Invalid request budget or interval")
         self.limit, self.interval = limit, interval
@@ -147,8 +147,8 @@ class RateLimiter:
             if self.count >= self.limit:
                 raise RateLimitError("Request budget exhausted")
             if self.last is not None:
-                wait = self.last + max(self.interval, backoff) - self.clock()
-                if wait > 0:
+                deadline = self.last + max(self.interval, backoff)
+                while (wait := deadline - self.clock()) > 0:
                     self.sleep(wait)
             self.last = self.clock()
             self.count += 1

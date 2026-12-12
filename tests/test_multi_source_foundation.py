@@ -250,8 +250,9 @@ def test_offline_contract_rehearsal_never_guesses_unknown_paths(tmp_path, monkey
     api = client(tmp_path, monkeypatch, [(200, body)] * 35)
     data = probe.probe(api, tmp_path)
     # Returned dates mismatch every other anchor, so only one date qualifies for two sub-boards.
-    assert api.counts == {"auth": 1, "A": 8, "B": 10, "C": 6, "D": 2}
-    assert data["requests"] == 27 and all(step >= .5 for step in (
+    # The fixture returns the same index for both tags. Both membership requests are reused.
+    assert api.counts == {"auth": 1, "A": 8, "B": 10, "C": 4, "D": 3}
+    assert data["requests"] == 26 and all(step >= .5 for step in (
         b - a for a, b in zip(api.session.starts, api.session.starts[1:])))
     assert data["domains"]["A"]["earliest_verified_year"] == 2016
     assert data["domains"]["A"]["samples"][0]["fields"]["note"] == .5
@@ -261,7 +262,7 @@ def test_offline_contract_rehearsal_never_guesses_unknown_paths(tmp_path, monkey
     monkeypatch.setattr(probe, "documents", lambda: {"llms.txt": "no verified snapshot endpoint"})
     with pytest.raises(base.EndpointUnavailableError):
         probe.probe(api, tmp_path)
-    assert api.limiter.count == 27
+    assert api.limiter.count == 26
 
 
 def test_hard_total_limit_no_request_36(tmp_path, monkeypatch):
@@ -286,3 +287,87 @@ def test_generic_session_only_table_and_pinned_identity(tmp_path):
     pq.write_table(part.set_column(2, "amount", pa.array([0])), path)
     with pytest.raises(ValueError, match="evidence"):
         builder.verify(writer.path("is"))
+
+
+def test_rest_contract_sections_and_admission_clocks():
+    from alpha_lake.providers import ths_probe as t
+    text = ("GET " + t.UP + "\n## 请求参数\n| `date_ms` | query | long |\n"
+            "| `size` | query | integer |\n| `page` | query | integer |\n"
+            "## 请求示例\n| `date` | query | string |\nGET " + t.MEMBERS +
+            "\n## 请求参数\n| `thscode` | query | string |\n## 请求示例\n| `date` | query | string |")
+    spec = t.contracts({"llms-full.txt": text})
+    assert t.historical(spec[t.UP], "2016-01-15") == {"date_ms": 1452787200000, "page": 1, "size": 200}
+    assert t.historical(spec[t.MEMBERS], "2016-06-30") is None
+    assert t._date(1452787200000) == "2016-01-15"
+
+
+def test_real_containers_and_journal_replay_even_on_gateway_rejection(tmp_path, monkeypatch):
+    from alpha_lake.providers import ths_probe as t
+    rows = [{"thscode": "600519.SH", "net_value": 0}]
+    data = {"stock_items": [], "hot_money_items": [{"buying": 0, "rows": rows}],
+            "trade_date": "2016-01-15", "board_type": "hot_money"}
+    assert ths.rows_of({"data": data}) == rows
+    assert ths.rows_of({"data": {"stock_items": rows, "hot_money_items": []}}) == rows
+    assert ths.rows_of({"data": {"item": rows}}) == rows
+    api = client(tmp_path, monkeypatch, [(200, {"code": 1003}), (200, {"code": 0, "data": data})])
+    for session in (api, client(tmp_path, monkeypatch, [])):
+        survey = t.Survey(session, {t.BOARD: "board_type date"})
+        assert not survey.ask("A", t.BOARD, {"date": "2016-01-14"})
+        assert survey.samples["A"][0]["code"] == 1003
+        assert survey.ask("A", t.BOARD, {"date": "2016-01-15", "board_type": "hot_money"}, "2016-01-15") == rows
+        assert survey.samples["A"][1]["anchor_match"] and survey.samples["A"][1]["fields"]["net_value"] == 1
+        assert session.limiter.count == session.counts["A"] == 2
+    assert session.session.starts == []
+
+
+def test_cooldown_after_slow_response_and_early_wakeup(tmp_path, monkeypatch):
+    api = client(tmp_path, monkeypatch, [(200, {"code": 0, "data": []})] * 2)
+    send = api.session.get
+    waits = []
+
+    def slow(*args, **kwargs):
+        reply = send(*args, **kwargs)
+        api.session.now += .25
+        return reply
+
+    def wake(seconds):
+        waits.append(seconds)
+        api.session.now += seconds / 2 if len(waits) == 1 else seconds
+
+    api.session.get = slow
+    api.limiter.sleep = wake
+    for _ in range(2):
+        api.get(ENDPOINT, PARAMS)
+    assert api.session.starts == [0, .75] and waits == [.5, .25]
+
+
+def test_timestamp_is_not_a_trade_date_and_empty_is_not_a_business_error(tmp_path, monkeypatch):
+    from alpha_lake.providers import ths_probe as t
+    from alpha_lake.providers.ths_assessment import timing
+    body = {"code": 0, "data": {"timestamp": 1797088176482, "item": [],
+                                "pagination": {"page": 1, "pages": 0, "total": 0, "size": 200}}}
+    api = client(tmp_path, monkeypatch, [(200, body), (200, {"code": 1002, "message": "Invalid parameter format"})])
+    survey = t.Survey(api, {t.UP: "date_ms page size"})
+    for day in t.DATES[:2]:
+        survey.ask("B", t.UP, t.historical(survey.spec[t.UP], day), day)
+    data = survey.assessment("B")
+    assert data["first_verified"] is None and data["evidence"]["successful_empty"] == 1
+    row, err = data["samples"]
+    assert row["timestamp_day"] == "2026-12-12" and row["anchor_match"] is None
+    assert row["pagination"]["size"] == 200 and row["rows"] == 0
+    assert err["code"] == 1002 and "rows" not in err
+    audit = timing([{"utc": "2026-12-12T00:00:00+00:00"}, {"utc": "2026-12-12T00:00:00.490000+00:00"}])
+    assert audit["below_threshold"] == 1 and not audit["wire_compliance_verified"]
+
+
+def test_action_clock_reports_post_fetch_dates_separately():
+    from alpha_lake.providers import ths_probe as t
+    rows = [{"ex_date_ms": 1452787200000, "dividend_per_share": 0, "per_share_bonus": .2},
+            {"ex_date_ms": 1797523200000, "dividend_per_share": 1, "per_share_bonus": 0}]
+    receipt = base.RawEnvelope.capture(provider="ths_financial", endpoint=t.ACTION, params={"thscode": "600519.SH"},
+              fetched_at_utc="2026-12-12T12:00:00+00:00", http_status=200, business_code=0,
+              row_count=2, payload={"code": 0, "data": {"item": rows}})
+    summary = t.describe(receipt, rows, None)
+    assert summary["window_events"] == summary["window_bonus_positive"] == 1
+    assert summary["window_cash_positive"] == 0 and summary["fields"]["dividend_per_share"] == 1
+    assert summary["post_fetch_ex_dates"] == ["2026-12-18"]

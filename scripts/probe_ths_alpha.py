@@ -17,9 +17,16 @@ def verify():
 
 
 def main(argv=None, *, root=PROJECT_ROOT):
-    argparse.ArgumentParser(description=__doc__, allow_abbrev=False).parse_args(argv)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--replay-only", action="store_true", help="Rebuild from local receipts without credentials")
+    args = parser.parse_args(argv)
     verify()
     try:
+        if args.replay_only:
+            from alpha_lake.providers.ths_probe import Replay, probe
+            result = probe(Replay(root), root)
+            print(json.dumps({"recorded": result["requests"], "new_requests": 0, "status": result["status"]}))
+            return 0 if result["status"] == "measured" else 1
         try:
             client = THSFinancial(root=root, archive_root=root / "data/raw")
         except AuthError:

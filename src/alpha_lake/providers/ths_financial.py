@@ -18,7 +18,7 @@ HOST = "https://fuyao.aicubes.cn"
 KEY_NAME = "HITHINK_FINANCE_API_KEY"
 MAX_ATTEMPTS = 35
 MIN_INTERVAL = .5
-GROUP_LIMITS = {"auth": 1, "A": 10, "B": 10, "C": 8, "D": 4}
+GROUP_LIMITS = {"auth": 3, "A": 10, "B": 10, "C": 8, "D": 4}
 
 
 def _settings(root):
@@ -70,7 +70,13 @@ def rows_of(payload):
     """Accept record lists and tabular payloads, reject unknown shapes explicitly."""
     data = payload.get("data")
     if isinstance(data, dict):
-        for key in ("list", "rows", "items", "records", "result", "data"):
+        if data.get("board_type") == "hot_money" and "hot_money_items" in data:
+            groups = data["hot_money_items"]
+            if not isinstance(groups, list) or not all(
+                    isinstance(g, dict) and isinstance(g.get("rows"), list) for g in groups):
+                raise GatewayPayloadError("Malformed hot-money groups")
+            return rows_of({"data": [row for g in groups for row in g["rows"]]})
+        for key in ("stock_items", "item", "list", "rows", "items", "records", "result", "data"):
             if isinstance(data.get(key), list):
                 values = data[key]
                 fields = data.get("fields") or data.get("columns")
@@ -95,10 +101,12 @@ class THSFinancial:
         self._key, other = _settings(root)
         self._secrets = tuple({v for key in (self._key, *other) if key
                                for v in (key, quote(key, safe=""), quote_plus(key))})
-        self.limiter = limiter if limiter is not None else RateLimiter()
+        self.limiter = limiter if limiter is not None else RateLimiter(interval=.6)
         if self.limiter.limit > MAX_ATTEMPTS or self.limiter.interval < MIN_INTERVAL:
             raise ValueError("Unsafe Financial-API request policy")
         self.archive_root = archive_root
+        self.before_request = None
+        self.last_receipt = None
         self.counts = dict.fromkeys(GROUP_LIMITS, 0)
         self.session = session if session is not None else requests.Session()
         if session is None:
@@ -138,6 +146,7 @@ class THSFinancial:
             raise GatewayPayloadError("Invalid gateway JSON") from None
         if self.archive_root is not None:
             result.archive("probe", self.archive_root)
+        self.last_receipt = result
         if status in (401, 403):
             raise AuthError("Financial-API authentication rejected")
         if status == 429:
@@ -163,9 +172,16 @@ class THSFinancial:
             self.limiter.acquire()
             if group is not None:
                 self.counts[group] += 1
+            self.last_receipt = None
+            if self.before_request:
+                self.before_request(group, endpoint, params)
             try:
-                response = self.session.get(HOST + endpoint, params=params, headers={"X-api-key": self._key},
-                                            allow_redirects=False, timeout=(5, 20))
+                try:
+                    response = self.session.get(HOST + endpoint, params=params, headers={"X-api-key": self._key},
+                                                allow_redirects=False, timeout=(15, 45))
+                finally:
+                    # Start the next cooldown after transport, including failures.
+                    self.limiter.last = self.limiter.clock()
                 return self._envelope(response, endpoint, params)
             except (requests.Timeout, RateLimitError) as exc:
                 if attempt == 2 or self.limiter.count >= self.limiter.limit or (
@@ -174,5 +190,10 @@ class THSFinancial:
                         raise
                     raise EndpointUnavailableError("Financial-API timeout") from None
                 self.limiter.sleep(2 ** attempt)
-            except requests.RequestException:
-                raise EndpointUnavailableError("Financial-API transport failed") from None
+            except requests.RequestException as exc:
+                names = [type(exc).__name__]
+                cause = exc.__context__
+                while cause is not None and len(names) < 5:
+                    names.append(type(cause).__name__)
+                    cause = cause.__context__
+                raise EndpointUnavailableError("/".join(names)) from None
