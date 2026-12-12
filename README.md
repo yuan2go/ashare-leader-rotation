@@ -180,6 +180,18 @@ uv run --offline python -B -X utf8 scripts/run_step3c.py --mode is-only --output
 
 按阶段运行可依次指定 `--stage b`、`--stage c2`、`--stage report` 并共用同一个新目录。前两步保存信号、逐日账本和逐笔对照，最后一步校验文件哈希、公告时点及账本，生成双池报告。已存在的结果文件不会覆盖。
 
+### Step 3D 事件超额稳健性
+
+[预注册协议](docs/step3d_preregistration.md) · [双池结论](reports/step3d_is_robustness/findings.md) · [完整报告](reports/step3d_is_robustness/report.md) · [机器可读结果](reports/step3d_is_robustness/report.json)
+
+使用锁定的 2016–2022 IS 和原 C2 成交，复核 3C 对照，再增加总市值、日均成交额和历史收益联动约束。该目录没有历史行业分类，无法确认行业中性。两池分别检验扣除对照后续公告影响区间的全期净差，以及剔除 2020、2021 后其余五年的净差。
+
+```powershell
+uv run --offline python -B -X utf8 scripts/run_step3d.py --mode is-only --output-dir "step2-output/step3d-$(Get-Date -Format yyyyMMdd-HHmmss)"
+```
+
+分阶段复核可在同一新目录依次运行 `--stage extract` 与 `--stage report`。前者写入四份逐笔证据和哈希清单，后者生成逐日差额、双池分解及检验结果。保留原 3A–3C 文件。
+
 ## 三层契约
 
 | 层 | 数据集 | 存储分区 |
