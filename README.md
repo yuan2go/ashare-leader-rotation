@@ -156,6 +156,18 @@ foreach ($pool in 'index_proxy','rule_pool') {
 - 成本分解按实际成交把当日佣金、过户费、印花税和滑点加回当日净权益，再除以前一日净权益，复利得到毛 CAGR。压力场景额外延迟一个会话，净收益差同时包含交易时点和成本变化。
 - 每个账本逐日复算股份、成交现金流、退市结算和总权益。常规受限卖出逐会话重试，期末未成交继续列为待售。协同组合为事件临时筹资的减持仅当次有效，受限时单列。快报可衍生比例取首次可交易日在窗口内的全目录快报，另列通过当日入池、首发和增幅条件的 C1 信号数。
 
+### Step 3B 七年样本内归因
+
+[双池诊断结论](reports/step3b_is_diagnostics/findings.md) · [逐项归因报告](reports/step3b_is_diagnostics/report.md) · [机器可读结果](reports/step3b_is_diagnostics/report.json)
+
+只读取指定的 2016–2022 独立目录和 Step 3A 已签发的报告、信号及账本。核对主清单、代码身份与每池 12 个输入文件的哈希。复核时指定一个新目录。
+
+```powershell
+uv run --offline python -B -X utf8 scripts/run_step3b_diagnostics.py --mode is-only --output-dir "step2-output/step3b-$(Get-Date -Format yyyyMMdd-HHmmss)"
+```
+
+Track B 按相同五日窗口比较有效样本、Q5、前四名、实际轮换目标和成交后子仓。逐日账户单独计算毛净 CAGR 与不同费用的拖累。C2 按实际买入的公告修订版本归属损益，按日核对持仓与退出，统计年度集中度和基准及截面风险暴露。两份 `*_observations.json` 保留匹配窗口和入场前特征，不改变策略和交易参数。
+
 ## 三层契约
 
 | 层 | 数据集 | 存储分区 |
