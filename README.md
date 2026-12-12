@@ -168,6 +168,18 @@ uv run --offline python -B -X utf8 scripts/run_step3b_diagnostics.py --mode is-o
 
 Track B 按相同五日窗口比较有效样本、Q5、前四名、实际轮换目标和成交后子仓。逐日账户单独计算毛净 CAGR 与不同费用的拖累。C2 按实际买入的公告修订版本归属损益，按日核对持仓与退出，统计年度集中度和基准及截面风险暴露。两份 `*_observations.json` 保留匹配窗口和入场前特征，不改变策略和交易参数。
 
+### Step 3C 七年样本内预注册验证
+
+[预注册协议](docs/step3c_preregistration.md) · [双池结论](reports/step3c_is_validation/findings.md) · [逐项结果](reports/step3c_is_validation/report.md) · [机器可读结果](reports/step3c_is_validation/report.json)
+
+仅在 2016–2022 双池 IS 上验证一项 Track B 持仓保留规则和一项 C2 同仓位、相近波动率与动量的配对归因。协议先于实验单独提交，保留 Step 3A 签发文件。两池四项主检验统一作 Holm 校正。复核时指定一个新目录。
+
+```powershell
+uv run --offline python -B -X utf8 scripts/run_step3c.py --mode is-only --output-dir "step2-output/step3c-$(Get-Date -Format yyyyMMdd-HHmmss)"
+```
+
+按阶段运行可依次指定 `--stage b`、`--stage c2`、`--stage report` 并共用同一个新目录。前两步保存信号、逐日账本和逐笔对照，最后一步校验文件哈希、公告时点及账本，生成双池报告。已存在的结果文件不会覆盖。
+
 ## 三层契约
 
 | 层 | 数据集 | 存储分区 |
