@@ -1,7 +1,7 @@
 """Offline coverage for quarterly requests, replay and the backfill coordinator."""
 
-from datetime import date
 from dataclasses import replace
+from datetime import date
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,7 +13,8 @@ import requests
 from alpha_lake import step1b_backfill, step1b_source
 from alpha_lake.catalog import combine_snapshots, register_parquet_views, verify_snapshot_manifest
 from alpha_lake.config import Settings
-from alpha_lake.step1b import _publish_lake
+from alpha_lake.schemas import INDEX_CODES, MONTHLY_PROXY
+from alpha_lake.step1b import LakePlan, _publish_lake, acceptance, lake_plan
 from alpha_lake.step1b_backfill import PAUSED, run
 from alpha_lake.step1b_daily import (
     CODE_CHANGES, LaggedMembership, _canonicalize_suspension_codes, _market_symbols, _registration_ipo_sessions,
@@ -170,9 +171,54 @@ def test_through_month_never_plans_december(tmp_path, monkeypatch):
     assert options["continue_on_month_block"]
     windows = step1b_backfill._completed_windows(first, end, as_of)
     assert len(windows) == 11 and windows[-1][0] == date(2026, 11, 1)
+    assert len(step1b_backfill._completed_windows(date(2019, 1, 1), end, as_of)) == 95
+    assert step1b_backfill._completed_windows(first, date(2026, 12, 31), as_of) == windows
 
 
-def test_month_block_continues_and_resume_retries_only_the_block(tmp_path, monkeypatch):
+def test_missing_constituents_still_collect_all_market_sessions(tmp_path):
+    archive = Archive(tmp_path)
+    plan = lake_plan(archive, JAN, date(2016, 1, 29), (), MONTHLY_PROXY,
+                     calendar_override=CALENDAR, shared_names=[], periods=())
+    assert plan.membership_gaps and not plan.membership
+    assert all(daily_chunk(api, day) in plan.chunks
+               for day in CALENDAR[1:4] for api in (*step1b_source.DAILY_APIS, "stock_st"))
+
+
+def test_month_block_mode_does_not_swallow_failed_collection(tmp_path, monkeypatch):
+    settings = Settings(tmp_path)
+    monkeypatch.setattr(step1b_backfill, "_shared", lambda *args: ([], []))
+    monkeypatch.setattr(step1b_backfill, "_calendar", lambda *args: CALENDAR)
+    monkeypatch.setattr(step1b_backfill, "quarterly_requests",
+                        lambda *args: ([], [SimpleNamespace(verified_page=True)]))
+    monkeypatch.setattr(step1b_backfill, "listing_chunks", lambda *args: ([], []))
+
+    def failed_plan(archive, first, *args, **kwargs):
+        assert first.month == 1
+        raise EvidenceError("Raw archive hash or request identity mismatch")
+
+    monkeypatch.setattr(step1b_backfill, "lake_plan", failed_plan)
+    code, state = run(settings, date(2016, 1, 1), date(2016, 2, 29), date(2017, 1, 1), "v1", 10, 0,
+                      fetch=False, resume=False, continue_on_month_block=True)
+    assert code == 2 and state["stop_reason"] == "evidence_or_io_error"
+    assert not state["blocked_months"] and not (settings.reports_dir / "backfill_blocked_months.json").exists()
+
+
+def test_failed_duckdb_check_leaves_no_published_snapshot(tmp_path):
+    settings = Settings(tmp_path)
+
+    def reject(candidate):
+        assert verify_snapshot_manifest(candidate)["snapshot_id"]
+        raise EvidenceError("Admission counts differ")
+
+    with pytest.raises(EvidenceError, match="Admission counts differ"):
+        _publish_lake(settings, JAN, JAN, {
+            "trading_sessions": [{"trade_date": JAN, "in_snapshot_window": True}],
+        }, (), verify_candidate=reject)
+    assert not list((settings.lake_root / "step1b").iterdir())
+
+
+@pytest.mark.parametrize("raised", [True, False])
+def test_month_block_continues_and_resume_retries_only_the_block(tmp_path, monkeypatch, capsys, raised):
     settings = Settings(tmp_path)
     calls = []
     failing = {1}
@@ -183,13 +229,14 @@ def test_month_block_continues_and_resume_retries_only_the_block(tmp_path, monke
     monkeypatch.setattr(step1b_backfill, "listing_chunks", lambda *args: ([], []))
 
     def plan(archive, first, *args, **kwargs):
-        if first.month in failing:
-            calls.append(first.month)
-            raise EvidenceError("A monthly receipt failed verification")
         return SimpleNamespace(chunks=[])
 
     def accept(archive, plan, settings, first, last, releases):
         calls.append(first.month)
+        if first.month in failing:
+            if raised:
+                raise EvidenceError("A monthly receipt failed verification")
+            return {"status": "blocked", "blocking_issues": {"missing_board_for_active_member": 1}}
         root, snapshot_id = _publish_lake(settings, first, last, {
             "trading_sessions": [{"trade_date": first, "in_snapshot_window": True}],
         }, ())
@@ -203,7 +250,12 @@ def test_month_block_continues_and_resume_retries_only_the_block(tmp_path, monke
     block_path = settings.reports_dir / "backfill_blocked_months.json"
     assert code == 2 and calls == [1, 2]
     assert state["stop_reason"] == "unresolved_months" and list(state["months"]) == ["2016-02"]
-    assert json.loads(block_path.read_bytes())["months"]["2016-01"]["evidence_error"] == "A monthly receipt failed verification"
+    assert "Step 1B unresolved months: 2016-01" in capsys.readouterr().out
+    entry = json.loads(block_path.read_bytes())["months"]["2016-01"]
+    if raised:
+        assert entry["evidence_error"] == "A monthly receipt failed verification"
+    else:
+        assert entry["blocking_issues"] == {"missing_board_for_active_member": 1}
     assert "catalog" not in state
     calls.clear()
     failing.clear()
@@ -221,7 +273,7 @@ def test_month_block_continues_and_resume_retries_only_the_block(tmp_path, monke
 
 def test_early_express_refresh_archives_full_fields_alongside_legacy(tmp_path, monkeypatch):
     settings = Settings(tmp_path)
-    archive = Archive(settings.raw_root)
+    archive = Archive(settings.raw_root / "step1b" / "v1")
     for period in step1b_backfill.EARLY_EXPRESS_PERIODS:
         line = {"ts_code": A, "ann_date": "20170301", "end_date": compact(period), "n_income": 3}
         legacy = replace(chunk("express_vip", period=compact(period)), fields_override=LEGACY_EXPRESS_FIELDS)
@@ -239,10 +291,18 @@ def test_early_express_refresh_archives_full_fields_alongside_legacy(tmp_path, m
         return {"market_http_requests": len(parts)}
 
     monkeypatch.setattr(step1b_backfill, "fetch_chunks", fetch)
-    status, after = step1b_backfill._refresh_early_express(settings, archive, budget=5, rate=0, fetch=True)
-    assert status == 0 and after["market_http_requests"] == 5 and len(list(settings.raw_root.glob("*.json"))) == 10
+    args = ["--refresh-express-periods", "20151231,20160331,20160630,20160930,20161231"]
+    assert step1b_backfill.main(args + ["--fetch", "--max-requests", "5"], settings=settings) == 0
+    report = settings.reports_dir / "step1b_early_express_refresh.json"
+    after = json.loads(report.read_bytes())
+    assert after["market_http_requests"] == 5 and len(list(archive.directory.glob("*.json"))) == 10
     status, again = step1b_backfill._refresh_early_express(settings, archive, budget=5, rate=0, fetch=True)
     assert status == 0 and again["market_http_requests"] == 0 and again["periods"] == after["periods"]
+    assert json.loads(report.read_bytes()) == after
+    with pytest.raises(SystemExit, match="2"):
+        step1b_backfill.main(["--refresh-express-periods", "20161231,20161231"], settings=settings)
+    with pytest.raises(SystemExit, match="2"):
+        step1b_backfill.main(["--refresh-express-periods", "20160201"], settings=settings)
 
 
 @pytest.mark.parametrize(("code", "first"), [
@@ -255,6 +315,85 @@ def test_registration_ipo_uses_five_exchange_sessions(code, first):
     assert _registration_ipo_sessions(code, first, calendar) == calendar[:5]
     assert _registration_ipo_sessions(code, first, calendar[1:]) == ()
     assert _registration_ipo_sessions("002001.SZ", JAN, (JAN, FEB)) == ()
+    earlier = first.replace(day=first.day - 1)
+    assert _registration_ipo_sessions(code, earlier, (earlier, *calendar)) == ()
+
+
+def test_ipo_across_month_end_preserves_valid_limits_and_audits_opening_blocks(tmp_path):
+    settings = Settings(tmp_path)
+    archive = Archive(settings.raw_root)
+    listed, anchor = date(2023, 8, 30), date(2023, 8, 31)
+    # No September 4 session in this synthetic calendar. Only the September
+    # window is built, so the first two sessions must come from the calendar.
+    third, fourth, fifth, sixth = (date(2023, 9, n) for n in (1, 5, 6, 7))
+    history = tuple(d for d in days(date(2023, 1, 1), anchor) if d.weekday() < 5)
+    calendar = (*history, third, fourth, fifth, sixth)
+    ipos = ("688100.SH", "300100.SZ", "301100.SZ", "601100.SH", "001100.SZ")
+    codes = (*ipos, A)
+    save(archive, chunk("stock_basic", list_status="L"), [
+        {"ts_code": code, "symbol": code[:6], "name": "样本", "list_status": "L",
+         "exchange": "SSE" if code.endswith(".SH") else "SZSE", "list_date": compact(listed if code in ipos else JAN)}
+        for code in codes
+    ])
+    for status in ("D", "P"):
+        save(archive, chunk("stock_basic", list_status=status))
+    for day in (anchor, third, fourth, fifth, sixth):
+        keys = [{"ts_code": code, "trade_date": compact(day)} for code in codes]
+        bars = [{**key, "open": 10, "high": 11, "low": 9, "close": 10,
+                 "pre_close": 10, "vol": n, "amount": 40} for n, key in enumerate(keys, 1)]
+        save(archive, daily_chunk("daily", day), bars)
+        save(archive, daily_chunk("daily_basic", day), [{**key, "total_mv": 20} for key in keys])
+        if day == anchor:
+            continue
+        save(archive, daily_chunk("adj_factor", day), [{**key, "adj_factor": 1} for key in keys])
+        save(archive, daily_chunk("stock_st", day), [keys[-1]])
+        save(archive, daily_chunk("suspend_d", day), [
+            {**keys[0], "suspend_type": "S", "suspend_timing": "10:55"},
+            {**keys[1], "suspend_type": "R", "suspend_timing": None},
+            {**keys[-1], "suspend_type": "S", "suspend_timing": "下午停牌"},
+        ])
+        bounds = [{**key, "up_limit": 11, "down_limit": 9} for key in keys]
+        if day == third:
+            bounds = [{**keys[-1], "up_limit": 11, "down_limit": 9}]
+        elif day == fifth:
+            bounds = [{**key, "up_limit": up, "down_limit": down}
+                      for key, (up, down) in zip(keys, [(None, None), ("inf", 9), (11, None),
+                                                         (9, 11), (10, 10), (11, 9)], strict=True)]
+        elif day == sixth:
+            bounds = []
+        save(archive, daily_chunk("stk_limit", day), bounds)
+    release = LaggedMembership(anchor, "a" * 64, len(codes))
+    members = {index: (release, dict.fromkeys(codes, 1.0)) for index in INDEX_CODES}
+
+    def admit(sessions):
+        plan = LakePlan([], calendar, sessions, dict.fromkeys(sessions, members), [], [], [],
+                        calendar, anchor, MONTHLY_PROXY, [])
+        return acceptance(archive, plan, settings, sessions[0], sessions[-1], ())
+
+    result = admit((third, fourth, fifth))
+    assert result["status"] == "accepted", result["blocking_issues"]
+    assert result["market_coverage"]["sh_sz_ipo_unbounded_rows"] == 10
+    assert result["market_coverage"]["sh_sz_notice_unbounded_rows"] == 0
+    assert result["sh_sz_board_match_rate"] == 1.
+    detail = result["session_issues"][-1]
+    assert {entry["listing_session"] for entry in detail["ipo_unbounded_sessions"]} == {5}
+    assert {item["ts_code"] for item in detail["observed_intraday_halts"]} == {ipos[0], ipos[1], A}
+    assert all(item["resolution"] == "retain_observed_daily_bar_intraday_halt"
+               for item in detail["observed_intraday_halts"])
+    with register_parquet_views(tmp_path / result["snapshot"]) as db:
+        assert db.sql("""
+            SELECT count(*) FROM daily_stk_limit JOIN raw_daily_bars USING (ts_code, trade_date)
+            JOIN pit_st_status USING (ts_code, trade_date)
+            WHERE limit_status = 'unbounded' AND limit_source = 'exchange_ipo_rule'
+              AND up_limit IS NULL AND down_limit IS NULL AND NOT is_suspended AND is_suspended_at_open
+        """).fetchone() == (10,)
+        assert db.execute("""
+            SELECT count(*) FROM daily_stk_limit WHERE trade_date = ? AND limit_status = 'bounded'
+              AND limit_source = 'official'
+        """, (fourth,)).fetchone() == (6,)
+    blocked = admit((sixth,))
+    assert blocked["blocking_issues"] == {"missing_board_for_active_member": 6}
+    assert blocked["snapshot"] is None and blocked["market_coverage"]["sh_sz_ipo_unbounded_rows"] == 0
 
 
 def test_ipo_fifth_sixth_and_partial_vs_full_halt_in_admission(tmp_path):

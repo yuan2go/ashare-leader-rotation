@@ -1,4 +1,4 @@
-"""Run the yearly Step 1B backfill and snapshot verification."""
+"""Run Step 1B through a closed month, or refresh selected early express receipts."""
 
 from alpha_lake.step1b_backfill import main
 

@@ -1,4 +1,5 @@
 from datetime import date
+from pathlib import Path
 import stat
 
 import pytest
@@ -10,6 +11,35 @@ from alpha_lake.step1b_daily import _board_prices, _name_history
 from alpha_lake.step1b_non_equity import NON_EQUITY_NAMES
 from alpha_lake.step1b_rule_boards import INCIDENTS, reviewed_rule_boards
 from alpha_lake.step1b_source import Archive, EvidenceError, chunk, compact, daily_chunk, digest
+
+
+def test_one_command_seals_separate_ranges_without_optional_express_refresh(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    import audit_step1b_history as history
+
+    settings = Settings(tmp_path)
+    calendar = tuple(date(year, 1, 5) for year in range(2016, 2027))
+    calls = []
+
+    def summary(settings, year, blocked, dates, refreshed):
+        assert not refreshed
+        return {"year": year, "catalog": {"year": year}}
+
+    def seal(settings, first, last, refs):
+        calls.append((first, last, tuple(ref["year"] for ref in refs)))
+        return {"snapshot": str(first)}
+
+    monkeypatch.setattr(history, "load_settings", lambda: settings)
+    monkeypatch.setattr(history, "_calendar", lambda archive: calendar)
+    monkeypatch.setattr(history, "_year_summary", summary)
+    monkeypatch.setattr(history, "_seal_catalog", seal)
+    monkeypatch.setattr(history, "_catalog_stats", lambda settings, ref, dates, through: ref)
+    monkeypatch.setattr(history, "_markdown", lambda *args: "")
+    assert history.main(["--build-is-oos"]) == 0
+    assert calls == [
+        (date(2016, 1, 1), date(2022, 12, 31), tuple(range(2016, 2023))),
+        (date(2023, 1, 1), date(2026, 11, 30), tuple(range(2023, 2027))),
+    ]
 
 
 def test_isolation_drops_future_listing_and_delisting_reference_fields(tmp_path):

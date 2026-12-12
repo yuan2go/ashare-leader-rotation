@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -92,7 +93,12 @@ def lake_plan(
                           else quarterly_requests(event_archive or archive, periods))
         if event_archive is None:
             chunks.extend(events)
-        chunks.extend(daily_requests(archive, membership, full_market=tier == MONTHLY_PROXY,
+    # Collect every full-market session even when a constituent gap prevents
+    # membership-dependent requests. The gap still blocks publication.
+    daily_scope = ({day: membership.get(day, {}) for day in sessions}
+                   if tier == MONTHLY_PROXY and calendar_override is not None else membership)
+    if daily_scope:
+        chunks.extend(daily_requests(archive, daily_scope, full_market=tier == MONTHLY_PROXY,
                                      shared_names=shared_names is not None))
     return LakePlan(chunks, calendar, sessions, membership, candidates, gaps, leaves, rule_calendar, anchor, tier, shared_names)
 
@@ -118,6 +124,7 @@ def _fingerprint(first: date, last: date, rows: dict, evidence: tuple[IndexRelea
 
 def _publish_lake(
     settings: Settings, first: date, last: date, rows: dict, evidence: tuple[IndexRelease, ...],
+    *, verify_candidate: Callable[[Path], None] | None = None,
 ) -> tuple[str, str]:
     directory = _local_path(settings, settings.lake_root / "step1b")
     directory.mkdir(parents=True, exist_ok=True)
@@ -125,6 +132,8 @@ def _publish_lake(
     destination = directory / f"{first}-{last}-{identity[:16]}"
     if destination.exists():
         manifest = verify_snapshot_manifest(destination)
+        if verify_candidate is not None:
+            verify_candidate(destination)
         return destination.relative_to(settings.root).as_posix(), manifest["snapshot_id"]
     with TemporaryDirectory(prefix=".step1b-", dir=directory) as temporary:
         candidate = Path(temporary) / "snapshot"
@@ -141,12 +150,16 @@ def _publish_lake(
                 write_partition(candidate, dataset, dict(key), table)
         manifest = create_snapshot_manifest(candidate)
         verify_snapshot_manifest(candidate)
+        if verify_candidate is not None:
+            verify_candidate(candidate)
         try:
             candidate.rename(destination)
         except OSError:
             if not destination.is_dir():
                 raise
             manifest = verify_snapshot_manifest(destination)
+            if verify_candidate is not None:
+                verify_candidate(destination)
     return destination.relative_to(settings.root).as_posix(), manifest["snapshot_id"]
 
 
@@ -202,9 +215,8 @@ def acceptance(
               "event_exclusions": dict(event_excluded), **event_version_audit,
               "row_counts": {name: len(data) for name, data in rows.items()},
               "snapshot": None, "snapshot_id": None, **membership_audit}
-    if not issues:
-        result["snapshot"], result["snapshot_id"] = _publish_lake(settings, first, last, rows, releases)
-        snapshot_path = settings.root / result["snapshot"]
+
+    def verify_candidate(snapshot_path: Path) -> None:
         with register_parquet_views(snapshot_path) as db:
             counts = db.execute("""
                 SELECT count(*) FROM (
@@ -213,13 +225,20 @@ def acceptance(
                 )
             """).fetchone()[0]
             delisted = db.execute("SELECT count(*) FROM instruments_all WHERE list_status = 'D'").fetchone()[0]
-            daily_count, matched_count, unbounded_count = db.execute("""
+            daily_count, matched_count, notices, ipos = db.execute("""
                 SELECT count(*), count(*) FILTER (WHERE limits.limit_status = 'bounded'),
                        count(*) FILTER (WHERE limits.limit_status = 'unbounded'
-                                        AND limits.limit_source IN ('exchange_notice', 'exchange_ipo_rule'))
+                                        AND limits.limit_source = 'exchange_notice'),
+                       count(*) FILTER (WHERE limits.limit_status = 'unbounded'
+                                        AND limits.limit_source = 'exchange_ipo_rule'
+                                        AND risk.is_suspended_at_open)
                 FROM raw_daily_bars bars LEFT JOIN daily_stk_limit limits USING (ts_code, trade_date)
+                LEFT JOIN pit_st_status risk USING (ts_code, trade_date)
                 WHERE NOT bars.is_suspended AND right(bars.ts_code, 3) IN ('.SH', '.SZ')
             """).fetchone()
+            unbounded_count = notices + ipos
+            if (notices, ipos) != (market_counts["sh_sz_notice_unbounded_rows"], market_counts["sh_sz_ipo_unbounded_rows"]):
+                raise EvidenceError("Unbounded sources or IPO opening eligibility differ from the audit")
             if counts != len(plan.sessions):
                 raise EvidenceError("Published constituent coverage differs from the calendar")
             if plan.tier == MONTHLY_PROXY:
@@ -238,11 +257,18 @@ def acceptance(
                        "duplicate_primary_keys": 0, "manifest_verified": True}
             if unbounded_count:
                 summary["sh_sz_verified_unbounded_bars"] = unbounded_count
+                summary["sh_sz_notice_unbounded_bars"] = notices
+                summary["sh_sz_ipo_unbounded_bars"] = ipos
             if plan.rule_calendar:
                 summary["rule_universe_rows"], summary["rule_universe_sessions"] = db.execute(
                     "SELECT count(*), count(DISTINCT trade_date) FROM v_rule_mid_small_universe"
                 ).fetchone()
             result["duckdb_verification"] = summary
+
+    if not issues:
+        result["snapshot"], result["snapshot_id"] = _publish_lake(
+            settings, first, last, rows, releases, verify_candidate=verify_candidate,
+        )
     return result
 
 

@@ -12,7 +12,7 @@ import duckdb
 from alpha_lake.catalog import combine_snapshots, open_snapshot_views, verify_snapshot_manifest
 from alpha_lake.config import load_settings
 from alpha_lake.step1b import _local_path, _write_report
-from alpha_lake.step1b_backfill import _calendar
+from alpha_lake.step1b_backfill import _accepted_months, _calendar, _published
 from alpha_lake.step1b_source import Archive, EvidenceError, digest, month_windows
 
 from audit_step1b_2016 import _keys
@@ -164,17 +164,18 @@ def _year_summary(settings, year, scopes, stored_calendar, refreshed):
     expected = tuple(day for day in stored_calendar if first <= day <= last)
     path = settings.reports_dir / f"step1b_backfill_{first}_{last}.json"
     state = _read(settings, path) if path.is_file() else {}
-    ref = refreshed.get(str(year)) or state.get("catalog")
     summary = {"year": year, "status": state.get("status", "pending"), "attempts": state.get("total_market_http_attempts"),
                "failed_attempts": state.get("failed_attempts"), "expected_sessions": len(expected),
                "expected_months": last.month, "accepted_months": len(state.get("months", {})),
                "stop_reason": state.get("evidence_error") or state.get("stop_reason"),
                "month_reports": [], "blocked": {month: info for month, info in scopes.items() if month.startswith(f"{year}-")}}
     counts = Counter()
-    for lower, _ in month_windows(first, last):
+    for lower, upper in month_windows(first, last):
         month = f"{lower:%Y-%m}"
         detail_path = settings.reports_dir / f"step1b_backfill_month_{month}.json"
         if not detail_path.is_file():
+            if state.get("status") == "accepted":
+                raise EvidenceError(f"{month} is missing its monthly acceptance report")
             continue
         detail = _read(settings, detail_path)
         summary["month_reports"].append(detail)
@@ -182,10 +183,21 @@ def _year_summary(settings, year, scopes, stored_calendar, refreshed):
             summary["blocked"].setdefault(month, {"report": detail_path.name, "blocking_issues": detail["blocking_issues"]})
         else:
             checkpoint = state.get("months", {}).get(month)
-            if checkpoint and any(detail[key] != checkpoint.get(key) for key in ("snapshot", "snapshot_id")):
+            if (detail["first"] != lower.isoformat() or detail["last"] != upper.isoformat()
+                    or detail["blocking_issues"] or (not checkpoint and state.get("status") == "accepted")
+                    or (checkpoint and any(detail[key] != checkpoint.get(key) for key in ("snapshot", "snapshot_id")))):
                 raise EvidenceError(f"{month} report differs from its acceptance checkpoint")
             counts.update(detail["market_coverage"])
+    ref = refreshed.get(str(year)) or state.get("catalog")
+    # A single multi-year invocation keeps one range checkpoint. In that case
+    # assemble each year from the complete set of signed monthly references.
+    if not state and not summary["blocked"] and len(summary["month_reports"]) == last.month:
+        refs = _accepted_months(settings, first, last)
+        ref = ref or _published(settings, str(year) if last.month == 12 else f"{first}-{last}", refs)
+        summary.update(status="accepted", accepted_months=len(refs))
     if summary["status"] == "accepted" and ref and not summary["blocked"] and summary["accepted_months"] == last.month:
+        if str(year) not in refreshed and ref.get("inputs") != [m["snapshot_id"] for m in summary["month_reports"]]:
+            raise EvidenceError(f"{year} catalog does not reference the accepted monthly snapshots in order")
         summary["catalog"] = _catalog_stats(settings, ref, expected, verify_express=True)
         actual = summary["catalog"]
         preserved_placeholders = len(actual["legacy_verified_unbounded"])
@@ -346,6 +358,11 @@ def main(argv=None):
     refresh = _read(settings, refresh) if refresh.exists() else {}
     refresh_report = reports / "step1b_early_express_refresh.json"
     refresh_receipts = _read(settings, refresh_report) if refresh and refresh_report.exists() else {}
+    if refresh:
+        for year in ("2016", "2017"):
+            expected_ids = [refresh["months"][f"{year}-{month:02d}"]["snapshot_id"] for month in range(1, 13)]
+            if refresh["years"][year]["inputs"] != expected_ids:
+                raise EvidenceError(f"{year} catalog does not reference the reprojected monthly snapshots in order")
     if refresh_receipts:
         verified = {period: entry["response_sha256"] for period, entry in refresh_receipts["periods"].items()}
         if verified != refresh["source_sha256"]:
@@ -354,7 +371,7 @@ def main(argv=None):
                  for year in range(args.start_year, args.end_year + 1)]
     complete = all("catalog" in s for s in summaries)
     catalog_pairs = {}
-    if args.build_is_oos and complete and refresh:
+    if args.build_is_oos and complete:
         for label, (first, last) in (("IS", IS_RANGE), ("OOS", OOS_RANGE)):
             refs = [s["catalog"] for s in summaries if first.year <= s["year"] <= last.year]
             reference = _seal_catalog(settings, first, last, refs)
@@ -363,7 +380,7 @@ def main(argv=None):
     master = (args.start_year, args.end_year) == (2016, 2026)
     suffix = "2026_11" if args.end_year == 2026 else str(args.end_year)
     span = suffix if args.start_year == args.end_year else f"{args.start_year}_{suffix}"
-    name = "step1b_2016_2026_master_acceptance" if master else f"step1b_{span}_acceptance"
+    name = "step1b_2016_2026_master_acceptance" if master and catalog_pairs else f"step1b_{span}_acceptance"
     result = {"years": [{k: v for k, v in s.items() if k != "month_reports"} for s in summaries],
               "catalogs": catalog_pairs, "offline_market_http_requests": 0}
     if refresh_receipts:

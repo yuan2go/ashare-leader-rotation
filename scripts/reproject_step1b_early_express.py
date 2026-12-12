@@ -120,8 +120,6 @@ def _reproject_month(settings, archive, leaves, sources, calendar, reference, lo
 
 def main():
     settings = load_settings()
-    # Reject partial history before changing any research projection.
-    _accepted_months(settings, date(2019, 1, 1), date(2026, 11, 30))
     archive = Archive(_local_path(settings, settings.raw_root / "step1b" / "v1"))
     calendar = _calendar(archive)
     if not calendar:

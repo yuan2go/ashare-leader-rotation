@@ -32,7 +32,10 @@ uv run python -B -X utf8 scripts/run_step1b.py --start 2016-01-01 --end 2016-01-
 - 历史重建默认使用 `monthly_lagged_proxy`。程序按指数检查成分数、权重和及交易月末，再选择目标月份之前最近一份完整归档。Parquet 保留源日期、原快照哈希及层级。源权重仅用于历史月末描述，`source_asof` 为空。
 - 月末代理池从摘牌日起剔除有名录日期证据的证券。验收逐指数逐日核对有效成分数与摘牌剔除数之和，并保留原样本成员数。已核验的同一证券改码在生效日起沿用原权重切换到新代码。同一源快照同时含旧码与新码时阻断。规则市值池也从摘牌日起排除该证券。
 - `--index-evidence data/raw/index_releases.json` 选择 `daily_official_weightnextday`。证据条目含 `index_code`、`snapshot_date`、`effective_from`、`valid_through`、`published_at`、`snapshot_sha256` 和 `source_ref`。程序校验哈希及唯一有效区间，并要求在会话当天北京时间 09:15 前已发布。
-- 证券名录保留沪深上市、退市、暂停三种状态。回溯标注的北交所记录分开计数。有正式代码变更证据的证券以当日有效代码归档。只有两条原始日线的开高低收、昨收、成交量和成交额完全一致时才去重，原始回执和去重行哈希保留在审计记录中。沪深成交量按手转股，成交额按千元转元。仅全日停牌证据可解释无日线。需执行涨跌幅限制的活动成分缺板价会阻断验收。交易所公告已核实的无涨跌幅限制会话单列，双边板价匹配率以适用日线为分母。
+- 证券名录保留沪深上市、退市、暂停三种状态。回溯标注的北交所记录分开计数。有正式代码变更证据的证券以当日有效代码归档。只有两条原始日线的开高低收、昨收、成交量和成交额完全一致时才去重，原始回执和去重行哈希保留在审计记录中。沪深成交量按手转股，成交额按千元转元。仅全日停牌证据可解释无日线。
+- 未复权日线成交量为正、开高低收有限且有效时，非全日停牌记录按 `retain_observed_daily_bar_intraday_halt` 保留日线。月报的 `session_issues[].observed_intraday_halts` 记录类型、时段、开盘限制及原始行哈希。明确全日停牌与成交冲突仍须核验。
+- 从名录上市日起按交易日历跨月数五个会话。适用范围为 2019-07-22 起的科创板 `688`、2020-08-24 起的创业板 `300/301` 和 2023-04-10 起的沪深主板 `60/00`。有有效双板时沿用原值。首五日内已取得板价回执但缺有效双板时，记为 `unbounded / exchange_ipo_rule`，保留日线并禁止开盘撮合。第六日起及其他股票仍需有效双板或独立核验证据。
+- 月报 `market_coverage` 分别统计 `sh_sz_ipo_unbounded_rows` 和 `sh_sz_notice_unbounded_rows`，合计为 `sh_sz_verified_unbounded_rows`。双边板价匹配率只计算适用日线。
 - 历史重建同时采集沪深日频、成分更名公告和全市场 `stock_st`。DuckDB 自动注册 `v_rule_mid_small_universe`，按上月末全市场总市值降序取第 301–1800 名，再按当日风险警示、开盘停牌和开盘前已满 120 个交易日的上市资格筛选。市值并列时按证券代码稳定排序。
 - 预告和快报先按公告日窗口采集。若快报区间回执混入窗外公告，改用单日 `ann_date` 请求。财报披露按实际披露日和公告日双路径收录。日期级事件归到下一交易日开盘，财报披露有多个修订日期时按最晚已知日期准入。同事件同日的内容冲突会阻断验收。
 - 通过验收后发布到 `data/lake/step1b/` 的独立不可变快照目录。离线验收不调用网关。2016 年 1 月的覆盖、请求限额和快照校验见 [正式验收摘要](reports/step1b_jan2016_acceptance.md)。
@@ -61,26 +64,42 @@ uv run python -B -X utf8 scripts/backfill_step1b.py --start-year 2016 --end-year
 
 [2016 年预算](reports/step1b_backfill_2016_budget.json) · [2016 年 1 月离线对账](reports/step1b_backfill_jan2016_reconciliation.json)
 
-### 2016 年度验收与夜间接力
+### 2019-01 至 2026-11 无人值守回填
 
-全年回填结束后，离线运行年度验收。命令逐月核对清单，验证年度 DuckDB 主键、244 个交易日、成分层级和沪深板价，并记录各报告期的实际网关分页结果。
-
-```sh
-uv run python -B -X utf8 scripts/audit_step1b_2016.py
-uv run python -B -X utf8 scripts/backfill_step1b.py --start-year 2017 --end-year 2026 --estimate
-```
-
-在本机终端启动对应系统的接力脚本。每轮预算为 1,500 次，单批最多 35 次，请求间隔 0.35 秒。日志追加到 `data/raw/step1b/backfill_logs/backfill_<year>.log`。
+以下两个入口按年接力，允许访问行情网关。每轮最多尝试 1,500 次，每批最多 35 次，请求间隔至少 0.35 秒。启动或续跑 2019-01 至 2026-11 共 95 个月，最后一年只处理 1–11 月。未指定截止月时按完整自然年处理。日志追加至 `data/raw/step1b/backfill_logs/backfill_<year>.log`。
 
 ```powershell
-pwsh -NoProfile -File ./scripts/run_backfill_unattended.ps1 -StartYear 2017 -EndYear 2026 -MaxPasses 0
+powershell.exe -NoProfile -File .\scripts\run_backfill_unattended.ps1 -StartYear 2019 -ThroughMonth 2026-11 -ContinueOnBlock -MaxPasses 0
 ```
 
 ```sh
-bash scripts/run_backfill_unattended.sh --start-year 2017 --end-year 2026 --max-passes 0
+bash scripts/run_backfill_unattended.sh --start-year 2019 --through-month 2026-11 --continue-on-month-block --max-passes 0
 ```
 
-`MaxPasses=0` 表示本次终端运行不限制轮数，正数限制整个运行的轮数。只有退出码 75 会自动续跑，连续 429 采用 10、20、40、60 秒退避。其他失败立即停止并保留日志。接力按完整自然年处理，尚未结束的年份返回 75 并等待下次启动。需要单独查看未结束年份的已完成月份时，使用 `backfill_step1b.py`。
+- `MaxPasses=0` 不限制轮数，正数限制整个运行的轮数。退出码 75 可续跑，连续 429 采用 10、20、40、60 秒退避。目标月尚未收官时脚本返回 75，等收官后再启动。
+- `--continue-on-month-block` 只跳过回执采集完毕后未通过离线验收的月份。原始回执保留，明细见 `reports/backfill_blocked_months.json` 和对应月报。阻断月及包含它的目录不发布。其余月份跨年继续，结束时列出待核验月份并退出 2。其他错误如凭据无效、回执校验失败或磁盘故障仍会停止队列。
+- 修复证据后，可按原断点范围离线复验。已经通过的月份仅核对快照，复验成功的月份从待核验清单移除。以下示例复验末年，完整年份改用同年的 `--start-year` 和 `--end-year`。
+
+```sh
+uv run python -B -X utf8 scripts/backfill_step1b.py --start-year 2026 --through-month 2026-11 --continue-on-month-block --resume
+```
+
+### 可选的早期快报刷新
+
+此步骤独立于常规回填。第一条命令显式允许最多 5 次请求，每个报告期只取缺少的完整字段回执，保留旧版。去掉 `--fetch` 可离线检查，缺回执时返回 75。第二条命令仅从本地重投影 2016–2017，核对原有主键、时钟、已观测值和其他表，另存新快照。
+
+```sh
+uv run python -B -X utf8 scripts/backfill_step1b.py --refresh-express-periods 20151231,20160331,20160630,20160930,20161231 --fetch --max-requests 5
+uv run python -B -X utf8 scripts/reproject_step1b_early_express.py
+```
+
+### 离线构建并核验 IS 和 OOS
+
+```sh
+uv run python -B -X utf8 scripts/audit_step1b_history.py --build-is-oos
+```
+
+所有目标月通过后，命令用独立的只读 Parquet 副本和 DuckDB 视图分别核验 IS（2016-01 至 2022-12）与 OOS（2023-01 至 2026-11）。如有已核验的快报重投影，优先使用。两目录按首次可交易日划分公告，窗口前的日历和月末市值仅供预热。命令核对主清单、主键、逐日覆盖和板价，输出路径见[总验收报告](reports/step1b_2016_2026_master_acceptance.md)。该操作不启动 Step 2 样本外回放。
 
 [2016 年度实测验收](reports/step1b_2016_full_year_acceptance.md) · [2017–2026 基础请求预算](reports/step1b_backfill_2017_2026_budget.json)
 

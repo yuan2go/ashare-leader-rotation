@@ -1,7 +1,7 @@
 """PIT membership evidence, per-session collection plans and daily admission checks."""
 
-from collections import Counter, defaultdict
 from bisect import bisect_left
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -377,11 +377,6 @@ def _market_symbols(
                 continue
             # Different partial intraday notices must never establish a full suspension.
             if api == "suspend_d":
-                partial_previous, partial_current = _intraday_halt(previous), _intraday_halt(row)
-                if partial_previous is not None and partial_current is not None:
-                    if partial_current and not partial_previous:
-                        result[symbol] = row
-                    continue
                 # A resumption record can coexist with a separate, timed intraday halt.
                 if {previous.get("suspend_type"), row.get("suspend_type")} == {"R", "S"}:
                     halt, resumption = (row, previous) if row["suspend_type"] == "S" else (previous, row)
@@ -403,16 +398,23 @@ def _market_symbols(
                     if _intraday_halt(halt) is not None:
                         result[symbol] = halt
                         continue
+                partial_previous, partial_current = _intraday_halt(previous), _intraday_halt(row)
+                if partial_previous is not None and partial_current is not None:
+                    if partial_current and not partial_previous:
+                        result[symbol] = row
+                    continue
             raise EvidenceError(f"Conflicting {api} rows for one session and symbol")
         result[symbol] = row
     return result
 
 
 def _full_suspension(row: dict) -> bool:
+    timing = str(row.get("suspend_timing") or "").strip()
+    if row.get("suspend_type") in FULL_HALT_MARKS or timing in FULL_HALT_MARKS:
+        return True
     if row.get("suspend_type") != "S" or "suspend_timing" not in row:
         return False
-    timing = str(row.get("suspend_timing") or "").strip()
-    if not timing or timing in FULL_HALT_MARKS:
+    if not timing:
         return True
     intervals = _halt_intervals(timing)
     return bool(intervals) and all(any(start <= minute < end for start, end in intervals)
@@ -435,24 +437,33 @@ def _halt_intervals(timing: str) -> list[tuple[int, int]]:
 
 def _intraday_halt(row: dict) -> bool | None:
     """Return whether an explicitly partial halt blocks the open, or None without partial evidence."""
-    if row.get("suspend_type") != "S" or _full_suspension(row):
+    if not row or _full_suspension(row):
         return None
+    kind = str(row.get("suspend_type") or "").strip()
     timing = str(row.get("suspend_timing") or "").strip()
+    if not timing:
+        if not kind or kind == "S":
+            return None
+        return kind.removesuffix("停牌") in {"上午", "半日", "半天"}
     half = timing.removesuffix("停牌")
     if half in HALF_HALT_MARKS:
         return half != "下午"
     intervals = _halt_intervals(timing)
     if intervals:
         return any(start <= 570 < end for start, end in intervals)
-    if timing in {"临时停牌", "盘中临停", "盘中停牌", "盘中临时停牌"}:
-        return True  # The first tradable time is unknown.
-    return None
+    instant = re.fullmatch(r"([01]?[0-9]|2[0-3]):([0-5][0-9])", timing)
+    if instant:
+        return int(instant[1]) * 60 + int(instant[2]) <= 570
+    return True  # A timed halt with an uncertain start cannot establish opening eligibility.
 
 
 def _traded_daily(row: dict) -> bool:
     volume = number(row.get("vol"))
     prices = [number(row.get(field)) for field in PRICE_FIELDS[:4]]
-    return volume is not None and volume > 0 and all(value is not None and value > 0 for value in prices)
+    if volume is None or volume <= 0 or any(value is None or value <= 0 for value in prices):
+        return False
+    opening, high, low, close = prices
+    return low <= min(opening, close) <= max(opening, close) <= high
 
 
 def _registration_ipo_sessions(symbol: str, listed: date, calendar: tuple[date, ...]) -> tuple[date, ...]:
@@ -831,18 +842,19 @@ def build_daily_rows(
                 continue
             bounds = records["stk_limit"].get(symbol, {})
             notice = records["suspend_d"].get(symbol, {})
-            traded = _traded_daily(daily)
-            if traded and (at_open := _intraday_halt(notice)) is not None:
+            if notice and _traded_daily(daily) and (at_open := _intraday_halt(notice)) is not None:
                 partial_halts[symbol] = at_open
                 cleanup.setdefault("observed_intraday_halts", []).append({
                     "trade_date": day.isoformat(), "ts_code": symbol,
-                    "resolution": "retain_observed_daily_bar_intraday_halt", "suspend_timing": notice["suspend_timing"],
+                    "resolution": "retain_observed_daily_bar_intraday_halt",
+                    "suspend_type": notice.get("suspend_type"), "suspend_timing": notice.get("suspend_timing"),
                     "suspended_at_open": at_open, "daily_sha256": digest(daily), "suspension_sha256": digest(notice),
                 })
             evidence = UNBOUNDED_SESSIONS.get((day, symbol))
             if evidence is None:
                 sessions = ipo_sessions.get(symbol, ())
-                if traded and day in sessions and _board_prices(bounds)[0] is None:
+                if (day in sessions and "stk_limit" not in cleanup["incomplete_market_feeds"]
+                        and _board_prices(bounds)[0] is None):
                     ipo_unbounded[symbol] = {
                         "trade_date": day.isoformat(), "ts_code": symbol, "list_date": sessions[0].isoformat(),
                         "listing_session": sessions.index(day) + 1, "daily_sha256": digest(daily),
@@ -898,6 +910,8 @@ def build_daily_rows(
                 for symbol, weight in sorted(weights.items())
             )
         coverage = Counter()
+        coverage["sh_sz_ipo_unbounded_rows"] = len(ipo_unbounded)
+        coverage["sh_sz_notice_unbounded_rows"] = len(verified_unbounded)
         missing_member_boards = set()
         for symbol in sorted(trading_codes):
             key = {"ts_code": symbol, "trade_date": day}
@@ -956,8 +970,6 @@ def build_daily_rows(
                     coverage["sh_sz_rule_derived_boards"] += 1
                 if unbounded:
                     coverage["sh_sz_verified_unbounded_rows"] += 1
-                if symbol in ipo_unbounded:
-                    coverage["sh_sz_ipo_unbounded_rows"] += 1
             if not (bounded or unbounded or full_stop) and (symbol in scoped or daily):
                 audit["missing_board_for_active_member" if symbol in scoped else "missing_board_for_other_traded_security"] += 1
                 if symbol in scoped:

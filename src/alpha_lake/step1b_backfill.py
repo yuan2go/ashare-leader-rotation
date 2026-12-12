@@ -3,8 +3,8 @@
 import argparse
 from collections import Counter
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta
 from dataclasses import replace
+from datetime import date, datetime, timedelta
 from functools import partial
 import json
 import math
@@ -156,9 +156,17 @@ def _accepted_months(settings: Settings, first: date, last: date) -> list[dict]:
     return refs
 
 
+def _express_periods(value: str) -> tuple[date, ...]:
+    choices = {compact(day): day for day in EARLY_EXPRESS_PERIODS}
+    selected = value.split(",")
+    if len(set(selected)) != len(selected) or not set(selected).issubset(choices):
+        raise argparse.ArgumentTypeError(f"Use distinct early express periods from {','.join(choices)}")
+    return tuple(sorted(choices[period] for period in selected))
+
+
 def _refresh_early_express(settings: Settings, archive: Archive, *, budget: int, rate: float,
-                           fetch: bool) -> tuple[int, dict]:
-    roots = [chunk("express_vip", period=compact(period)) for period in EARLY_EXPRESS_PERIODS]
+                           fetch: bool, periods: tuple[date, ...] = EARLY_EXPRESS_PERIODS) -> tuple[int, dict]:
+    roots = [chunk("express_vip", period=compact(period)) for period in periods]
     # An explicit full-field identity disables fallback to the immutable legacy receipts.
     parts = [replace(root, fields_override=root.fields) for root in roots]
     result = (fetch_chunks(archive, lambda: parts, settings, min(budget, len(parts)),
@@ -166,7 +174,7 @@ def _refresh_early_express(settings: Settings, archive: Archive, *, budget: int,
               if fetch and _pending(archive, parts) else {"market_http_requests": 0})
     observations = {}
     required = {"ts_code", "ann_date", "end_date", "n_income", "yoy_net_profit", "yoy_dedu_np"}
-    for period, part in zip(EARLY_EXPRESS_PERIODS, parts, strict=True):
+    for period, part in zip(periods, parts, strict=True):
         receipt = archive.get(part)
         if receipt is None:
             continue
@@ -177,7 +185,16 @@ def _refresh_early_express(settings: Settings, archive: Archive, *, budget: int,
                                            "rows": len(receipt.items)}
     summary = {"market_http_requests": result["market_http_requests"], "periods": observations,
                "stop_reason": result.get("stop_reason")}
-    _write_report(settings, "step1b_early_express_refresh", summary)
+    # A cache hit or partial run must not overwrite the signed five-request report.
+    name = "step1b_early_express_refresh"
+    if periods != EARLY_EXPRESS_PERIODS:
+        name += "_" + "_".join(map(compact, periods))
+    if len(observations) != len(parts):
+        name += "_pending"
+    path = _local_path(settings, settings.reports_dir / f"{name}.json")
+    if (summary["market_http_requests"] or not path.exists()
+            or json.loads(path.read_bytes()).get("periods") != observations):
+        _write_report(settings, name, summary)
     if len(observations) == len(parts):
         return 0, summary
     if result.get("stop_reason") and result["stop_reason"] not in RESUMABLE_STOPS:
@@ -279,6 +296,8 @@ def run(
             _write_report(settings, report_name, state)
             print(f"Step 1B backfill {status} ({reason or 'complete'}): market_http_requests={attempts}, "
                   f"months={len(state['months'])}/{len(windows)}", flush=True)
+            if reason == "unresolved_months":
+                print(f"Step 1B unresolved months: {','.join(sorted(blocked))}", flush=True)
             return (0 if status == "accepted" else PAUSED if status == "paused" else 2), state
 
         def collect(archive, planner):
@@ -324,12 +343,15 @@ def run(
                     archive = Archive(archive_path, settings.tushare_token)
                     planner = partial(lake_plan, archive, lower, upper, (), MONTHLY_PROXY,
                                       calendar_override=calendar, shared_names=names, periods=periods)
+                    # A failed planner, corrupt receipt or transport error is not a
+                    # completed month. Only the offline admission step may be skipped.
+                    reason = collect(archive, lambda: planner().chunks)
+                    if reason:
+                        return finish("paused" if reason in RESUMABLE_STOPS else "blocked", reason)
+                    plan = planner()
                     report = f"step1b_backfill_month_{month}"
                     try:
-                        reason = collect(archive, lambda: planner().chunks)
-                        if reason:
-                            return finish("paused" if reason in RESUMABLE_STOPS else "blocked", reason)
-                        result = acceptance(archive, planner(), settings, lower, upper, ())
+                        result = acceptance(archive, plan, settings, lower, upper, ())
                     except EvidenceError as error:
                         if not continue_on_month_block:
                             raise
@@ -337,14 +359,17 @@ def run(
                         if settings.tushare_token:
                             message = message.replace(settings.tushare_token, "[redacted]")
                         result = {"status": "blocked", "first": lower.isoformat(), "last": upper.isoformat(),
+                                  "snapshot": None, "snapshot_id": None,
                                   "blocking_issues": {"evidence_error": 1}, "evidence_error": message}
                     candidates = _record_candidates(settings, lower, result)
                     result["unverified_code_change_candidates"] = candidates
                     _write_report(settings, report, result)
                     if candidates:
                         print(f"{month}: {candidates} unverified code-change candidates", flush=True)
-                    if result["status"] != "accepted":
-                        blocked[month] = {"report": f"{report}.json", "blocking_issues": result["blocking_issues"]}
+                    if result["status"] == "blocked":
+                        blocked[month] = {"report": f"{report}.json", "blocking_issues": result["blocking_issues"],
+                                          "archive": archive_name, "as_of": state["as_of"],
+                                          "unverified_code_change_candidates": candidates}
                         if "evidence_error" in result:
                             blocked[month]["evidence_error"] = result["evidence_error"]
                         _record_month_block(settings, month, blocked[month])
@@ -353,6 +378,8 @@ def run(
                         if continue_on_month_block:
                             continue
                         return finish("blocked", "monthly_acceptance_failed")
+                    if result["status"] != "accepted":
+                        raise EvidenceError("Unknown monthly acceptance status")
                     blocked.pop(month, None)
                     _record_month_block(settings, month, None)
                     state["months"][month] = {key: result[key] for key in ("snapshot", "snapshot_id")}
@@ -407,8 +434,9 @@ def main(argv: list[str] | None = None, *, settings: Settings | None = None) -> 
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--continue-on-month-block", action="store_true",
                         help="Record monthly evidence failures and collect the remaining months")
-    parser.add_argument("--refresh-express-periods", action="store_true",
-                        help="Fetch the five full-field 2015/2016 express_vip report periods explicitly")
+    parser.add_argument("--refresh-express-periods", type=_express_periods, nargs="?", const=EARLY_EXPRESS_PERIODS,
+                        metavar="YYYYMMDD,...", help="Only check selected 2015Q4–2016Q4 express receipts. "
+                        "Add --fetch to request missing full-field versions (default list: all five).")
     parser.add_argument("--combine-months", nargs=2, metavar=("FIRST", "LAST"),
                         help="Build a physically independent offline catalog from accepted months YYYY-MM")
     parser.add_argument("--estimate", action="store_true", help="Count outstanding base requests offline")
@@ -456,7 +484,8 @@ def main(argv: list[str] | None = None, *, settings: Settings | None = None) -> 
             state_dir = _local_path(settings, settings.raw_root / "step1b" / "backfill_state")
             with _run_lock(state_dir / "collector.lock"):
                 code, refreshed = _refresh_early_express(settings, archive, budget=args.max_requests,
-                                                         rate=args.rate_limit_sec, fetch=args.fetch)
+                                                         rate=args.rate_limit_sec, fetch=args.fetch,
+                                                         periods=args.refresh_express_periods)
             print(json.dumps(refreshed, ensure_ascii=False), flush=True)
             return code
         if args.compare_legacy:
