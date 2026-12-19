@@ -68,3 +68,4 @@
 - [R38 上涨高位的卖出与接回](R38/) · [冻结协议](R38/protocol.md) · [主检验](R38/tests.csv) · [等次数随机](R38/matched.csv) · [模拟逐笔](R38/muyuan_sells.csv)。仅牧原主期增股预测对波动基线通过校正，缺少留组与后段支持，未准入。
 - [R39 波段内二次预警与纠错](R39/) · [协议](R39/protocol.md) · [主检验](R39/tests.csv) · [逐段归因](R39/decompose.csv)。20股主期重损率下降，增股未胜匹配随机，未准入。
 - [R40 多日量价顺序、连续预警与趋势状态](R40/) · [协议](R40/protocol.md) · [连续与间隔](R40/spacing.csv) · [首次触发](R40/first_run.csv) · [检验](R40/tests.csv)。顺序相对均值和乱序对照未通过，重启未改善增股。
+- [R41 信号时段、间隔与240槽相似路径](R41/) · [协议](R41/protocol.md) · [同段早晚对比](R41/paired.csv) · [中断再现](R41/restart_summary.csv) · [主检验](R41/tests.csv)。20股主期分时胜乱序，未证实优于汇总，暂不准入。
