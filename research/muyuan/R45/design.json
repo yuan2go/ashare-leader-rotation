@@ -1,0 +1,39 @@
+{
+  "parent": "33ad615646360b997f8ac0a10bf4f681e21f1f85",
+  "status": "DRAFT_NOT_LOCKED",
+  "scope": "HISTORICAL_ONLY",
+  "T_lock": null,
+  "new_oos": 0,
+  "formal_start_allowed": false,
+  "primary": "D",
+  "window": 252,
+  "min_history": 60,
+  "min_highs": 20,
+  "percentile": 0.2,
+  "retention": 0.8,
+  "lambda": 0.1,
+  "bootstrap": 10000,
+  "seed": 45,
+  "blocks": [
+    60,
+    20,
+    120
+  ],
+  "random_paths": 1000,
+  "arms": [
+    "H_R",
+    "B",
+    "R44",
+    "quarter",
+    "Level",
+    "Ridge",
+    "D0",
+    "D",
+    "DP",
+    "DPV"
+  ],
+  "base_evidence": [
+    "R43",
+    "R44"
+  ]
+}
