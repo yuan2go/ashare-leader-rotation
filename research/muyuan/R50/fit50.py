@@ -28,8 +28,20 @@ def fit(x,y):
         return loss,grad
     result = minimize(cost,np.zeros(x.shape[1]),jac=True,method="L-BFGS-B",
                       options={"gtol":1e-10,"ftol":1e-14})
-    assert result.success and max(abs(result.jac))<1e-6
-    return result.x
+    # Preserve converged estimates. If line search stalls, refine the same
+    # strictly convex objective with its exact, positive-definite Hessian.
+    w = result.x
+    if not result.success or max(abs(result.jac))>=1e-6:
+        print("solver check",result.message,max(abs(result.jac)),flush=True)
+        penalty = np.diag(np.r_[0.,np.full(len(w)-1,D["penalty"])])
+        for _ in range(12):
+            p = expit(x@w)
+            hessian = (x.T*(p*(1-p)))@x/len(y)+penalty
+            w = w-np.linalg.solve(hessian,cost(w)[1])
+            if np.max(abs(cost(w)[1]))<1e-10:
+                break
+    assert np.max(abs(cost(w)[1]))<1e-6
+    return w
 
 
 def panel():
@@ -112,7 +124,7 @@ def run():
         pub[preds] = pub[preds].round(8)
         pub[KINDS+["S"]] = pub[KINDS+["S"]].round(8)
         save(pub,f"events{h}.csv.xz")
-        save(t,f"panel{h}.csv.xz",TMP)
+        save(t,f"panel{h}.csv",TMP)
         good = ev[ev.label=="READY"]
         for group,sub in [("peers",good[good.code!=MY]),("MY",good[good.code==MY])]:
             for side,q in [("both",sub),("up",sub[sub.d==1]),("down",sub[sub.d==-1])]:
@@ -124,7 +136,7 @@ def run():
     save(cut[["date","feature_error"]].reset_index(),"cuts.csv")
     save(pd.DataFrame(aux,columns="h panel side band n signed adverse drawdown med_signed med_adverse med_drawdown".split()),"magnitude.csv")
     (OUT/"models.json").write_text(json.dumps(models,ensure_ascii=False,allow_nan=False,indent=1)+"\n")
-    save(pd.DataFrame([[x.name,x.stat().st_size,sha(x)] for x in sorted(TMP.glob("panel*.csv.xz"))],
+    save(pd.DataFrame([[x.name,x.stat().st_size,sha(x)] for x in sorted(TMP.glob("panel*.csv"))],
                       columns=["name","bytes","sha256"]),"private_index.csv")
 
 
