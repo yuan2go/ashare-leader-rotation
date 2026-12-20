@@ -1,0 +1,22 @@
+{
+ "status": "POWER_LIMITED",
+ "scope": "historical sensitivity only",
+ "market_sessions": 504,
+ "seed": 43,
+ "draws": 10000,
+ "circular_block": 60,
+ "minimum_events": 100,
+ "minimum_tail_union": 20,
+ "alternatives": {
+  "daily_growth": 0.0001,
+  "mse_improvement": 0.02
+ },
+ "null": {
+  "daily_growth": 5e-05,
+  "mse_improvement": 0.01
+ },
+ "assumed_margins": "illustrative alternatives fixed for power only, not the expected return or new acceptance targets",
+ "support": "report/support.csv",
+ "marginal": "report/power.csv",
+ "frozen_prospective_plan": null
+}
