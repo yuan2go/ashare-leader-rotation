@@ -1,0 +1,35 @@
+{
+  "status": "DRAFT_NOT_LOCKED",
+  "mode": "HISTORICAL_ONLY",
+  "base": "9051286e82fd674c55d384d666d259bfa87ed285",
+  "primary": "D <= 0 veto, missing follows B",
+  "primary_model": "R43 base sell_pre/H_R",
+  "no_new_fit": true,
+  "arms": [
+    "H_R",
+    "B",
+    "D",
+    "DP",
+    "DPV",
+    "quarter",
+    "early2"
+  ],
+  "random_paths": 1000,
+  "seed": 44,
+  "bootstrap": [
+    20,
+    60,
+    120
+  ],
+  "reps": 10000,
+  "delta": 0.00005,
+  "primary_joint": [
+    "D-B",
+    "D-H_R",
+    "D-random"
+  ],
+  "t_lock": null,
+  "t0": null,
+  "new_oos": 0,
+  "formal_start_allowed": false
+}
