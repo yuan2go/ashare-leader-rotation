@@ -1,0 +1,524 @@
+{
+  "schema_version": "r43-design-1",
+  "status": "DRAFT_NOT_LOCKED",
+  "prepared_date_beijing": "2026-12-20",
+  "protocol_file": "ALR_R43_Independent_Protocol.md",
+  "protocol_sha256": "2db79afc0d156a2f3d61d0e8ff1b445e33af6f940cf3b41e966dce9f900b341a",
+  "notice": "Design defaults, not fitted results, not an executed backtest or a completed prospective registration.",
+  "source": {
+    "repository": "yuan2go/ashare-leader-rotation",
+    "branch": "research/muyuan-volume-price",
+    "evidence_commit": "3e501bdfa56577b0ed575ef618a50a9184c781c7",
+    "observed_head": "991fe9b7eeb0aa2746d84185c10c893d01dbf0bd",
+    "observed_head_delta": "R42/addendum/plan.md only; plan, no observed addendum results",
+    "verified_source_blob_count": 26,
+    "full_public_replay_run_this_turn": false,
+    "private_raw_market_data_obtained_this_turn": false,
+    "r43_backtest_run": false,
+    "live_trades": 0,
+    "repository_writes": 0,
+    "verified_git_blobs": [
+      {
+        "path": "R42/README.md",
+        "blob_sha": "867b9b997ec7e24bc2b850098feb52f55642d436",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/README.md"
+      },
+      {
+        "path": "R42/methods.md",
+        "blob_sha": "f749b8ac5b32d78fb184665da0dffbaf5b8845fa",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/methods.md"
+      },
+      {
+        "path": "R42/evidence.md",
+        "blob_sha": "3962895597668bd156d434b7984a8b74e5810e2a",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/evidence.md"
+      },
+      {
+        "path": "R42/reproduce.md",
+        "blob_sha": "92e39139e0efacebadcbf112ca81a8e1321ac631",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/reproduce.md"
+      },
+      {
+        "path": "R42/protocol.md",
+        "blob_sha": "61be1bba03b197678de9da2106c0901782eb7731",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/protocol.md"
+      },
+      {
+        "path": "R42/signals.py",
+        "blob_sha": "242c1f5e0ab2731bac3602e6d07d652151737728",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/signals.py"
+      },
+      {
+        "path": "R42/book.py",
+        "blob_sha": "daa714e618bacf642f35b85259fe46406e962f0c",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/book.py"
+      },
+      {
+        "path": "R42/diagnose.py",
+        "blob_sha": "b1dd4536764f962d171bb0c3e7630ce18b46f5a3",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/diagnose.py"
+      },
+      {
+        "path": "R42/verify_public.py",
+        "blob_sha": "1c29335faac7bbde6516165f9d02701328bbe772",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/verify_public.py"
+      },
+      {
+        "path": "R42/cash_legs.csv",
+        "blob_sha": "2ea387cb48943f6b137e49f114d26bc3bad154dd",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/cash_legs.csv"
+      },
+      {
+        "path": "R42/cash_summary.csv",
+        "blob_sha": "6ba611d35e17387b6110533c45d3c0abbdf165ef",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/cash_summary.csv"
+      },
+      {
+        "path": "R42/state_control.csv",
+        "blob_sha": "28361acc6e42e3fae40934de27d7d4304cbcb9bf",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/state_control.csv"
+      },
+      {
+        "path": "R42/state_audit.csv",
+        "blob_sha": "87df93ec55395dbb355a5edf852dba9e86b02a4e",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/state_audit.csv"
+      },
+      {
+        "path": "R42/bridge.csv",
+        "blob_sha": "ca7b6f030dc243099acfbb24cd114eeffd156a15",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/bridge.csv"
+      },
+      {
+        "path": "R42/muyuan_cycles.csv",
+        "blob_sha": "07c8586fb5456ee57a40eb80fceebb3446e00437",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/muyuan_cycles.csv"
+      },
+      {
+        "path": "R37/features.py",
+        "blob_sha": "cfef7bc7f1f036850e8ffe04d43d681c83c2ea12",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R37/features.py"
+      },
+      {
+        "path": "R38/panel.py",
+        "blob_sha": "abb535c4c6155f5f72397c2add5dddf35293a7f8",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R38/panel.py"
+      },
+      {
+        "path": "AGENTS.md",
+        "blob_sha": "1b4a05a4606653fdf0e387470717a5d802c99ef4",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/AGENTS.md"
+      },
+      {
+        "path": "muyuan_AGENTS.md",
+        "blob_sha": "18eb3953bc3306b49104b6e075f04b39cc7360ff",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/AGENTS.md"
+      },
+      {
+        "path": "engine_integrity.json",
+        "blob_sha": "7bbd949babba70650c1c1052a8c1cd555dd14bf5",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/engine_integrity.json"
+      },
+      {
+        "path": "engine.py",
+        "blob_sha": "417b582b4abd034a4670b355dbf63031f7137e98",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/engine.py"
+      },
+      {
+        "path": "offline/engine.js",
+        "blob_sha": "57643c92c7cc0dc06c652be4fc158b0f493aa561",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/offline/engine.js"
+      },
+      {
+        "path": "R42/addendum/plan.md",
+        "blob_sha": "782266c060f73ff97cac20be1abf7f157e8eac16",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/991fe9b7eeb0aa2746d84185c10c893d01dbf0bd/research/muyuan/R42/addendum/plan.md"
+      },
+      {
+        "path": "R42/muyuan.csv",
+        "blob_sha": "affbcd3977203bf819c3619aef7778f30e0e3f96",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/muyuan.csv"
+      },
+      {
+        "path": "R42/stocks.csv",
+        "blob_sha": "3e0c7fd6b3c186a1c98e0b50ff244d6a51528e58",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/stocks.csv"
+      },
+      {
+        "path": "R42/test.csv",
+        "blob_sha": "322fbc16c4232d55121d42e064f4908bdc1228c5",
+        "url": "https://github.com/yuan2go/ashare-leader-rotation/blob/3e501bdfa56577b0ed575ef618a50a9184c781c7/research/muyuan/R42/test.csv"
+      }
+    ],
+    "checks_performed": [
+      "26 pinned git blob identities",
+      "2 engine SHA256 identities",
+      "11 B leg CSV attribution sums",
+      "20-stock mean return and 116/266 support counts",
+      "B/H closing NAV difference",
+      "artifact JSON, formula delimiter and key contract consistency"
+    ],
+    "not_performed": [
+      "verify_public.py execution",
+      "complete public ledger replay",
+      "private market-data retrieval",
+      "R43 historical simulation",
+      "R43 model fitting",
+      "prospective observations",
+      "real trading"
+    ]
+  },
+  "protected": {
+    "engine_sha256": {
+      "engine.py": "090dc7f92ca6f90f4e76ad07a5606dfbbac7a044e87ab572215dce54d38bda80",
+      "offline/engine.js": "26094e36ba5c79a243cce72fa5604e723fd485f851da237360b6228bc05ef945"
+    },
+    "input_contract_paths": [
+      "policy.json",
+      "inputs.py",
+      "offline/input.js"
+    ],
+    "research_write_scope": "research/muyuan/R43",
+    "allow_engine_or_input_contract_changes": false,
+    "allow_production_results_changes": false,
+    "allow_live_order_interfaces": false
+  },
+  "verified_historical_summary": {
+    "b_actual_share_delta": 7800,
+    "b_actual_path_sale_proceeds_attribution": -1300,
+    "b_other_cash_and_rounding_attribution": 9100,
+    "recursive_sale_only_counterfactual_verified": false,
+    "b_minus_same_day_reinvest_shares": -600,
+    "b_minus_same_day_reinvest_nav_cny": -23715.6751,
+    "b_minus_hold_nav_cny": -13221.88257,
+    "peers_b_mean_cumulative_return": 0.76772265336717,
+    "peers_state_random_mean_cumulative_return": 0.767315295496,
+    "state_control_reorderable_first_alerts": 116,
+    "state_control_first_alerts": 266,
+    "note": "These are historical published-CSV checks, not new independent samples; same-day reinvest schedule was retrospective.",
+    "b_leg_count": 11,
+    "b_path_fractional_delta_sum": -679.2382123773,
+    "b_minus_state_random_percentage_points": 0.040735787117
+  },
+  "universe": {
+    "fixed_research_groups": {
+      "养殖": [
+        "300498",
+        "000876",
+        "002100",
+        "002385",
+        "002311"
+      ],
+      "煤炭": [
+        "601088",
+        "601225",
+        "600188",
+        "601898",
+        "600348"
+      ],
+      "金属": [
+        "601899",
+        "600362",
+        "601600",
+        "000630",
+        "600019"
+      ],
+      "航运": [
+        "601919",
+        "600428",
+        "601872",
+        "600026",
+        "600018"
+      ]
+    },
+    "test_target": "002714",
+    "target_excluded_from_training": true,
+    "group_membership_is_historical_pit_industry": false,
+    "confirmatory_market_universe": "fixed_20_stock_basket_only",
+    "target_requires_separate_transport_evidence": true,
+    "survivors_and_selection_limit": "Fixed preselected basket; no all-A-share or PIT industry generalization."
+  },
+  "evidence_classes": [
+    "HISTORICAL_DIAGNOSTIC",
+    "HISTORICAL_BACKFILL",
+    "SEALED_HOLDOUT",
+    "PROSPECTIVE",
+    "REVISION"
+  ],
+  "historical_coverage": {
+    "muyuan_daily_start": "2016-12-09",
+    "muyuan_daily_end": "2026-12-10",
+    "muyuan_true_5m_start": "2020-09-01",
+    "muyuan_true_5m_days": 1521,
+    "muyuan_true_5m_bars": 73008,
+    "peers_end": "2026-08-06",
+    "minute_coverage_is_ten_years": false
+  },
+  "accounts": {
+    "initial_cash_cny_per_security": 400000,
+    "initialize_once_at_t0": true,
+    "reset_at_fold_year_or_report_window": false,
+    "external_cashflows": 0,
+    "cash_interest_rate": 0,
+    "cross_security_cash_transfers": false,
+    "arms": [
+      "V00",
+      "H_R",
+      "B_N",
+      "B_R_native",
+      "B_R_repair_ref",
+      "D_repair",
+      "DP_repair",
+      "DPV_repair"
+    ],
+    "separate_current_sale_proceeds_from_reserve": true,
+    "cover_uses_current_sale_proceeds_only": true,
+    "reserve_rule": "Next market-day open after legal availability; retain sub-lot balance and reconsider at each subsequent open.",
+    "same_slot_new_residual_reinvestment": false,
+    "separate_order_minimum_commissions": true,
+    "corporate_action_rule": "Record-date entitlement; ex-right separation recognizes receivable; pay-date receivable-to-cash; gross paid dividend minus actual batch tax payment; no double counting of accrued liability."
+  },
+  "execution": {
+    "primary_units": "raw_prices_real_share_lots",
+    "buy_lot_size": 100,
+    "sell_fraction_of_current_eligible_inventory": 0.5,
+    "intent_notional": "N_e = requested_legal_shares * reference_price_known_before_order",
+    "sell_order_validity": "one prespecified next legal execution slot; cancel unfilled remainder",
+    "partial_fill": "one intent; unsold shares remain held",
+    "known_zero_fill_label": "zero sell-vs-hold effect; keep intent",
+    "unknown_quote_label": "not evaluable; never impute zero",
+    "order_time": "completed_bar <= availability <= prediction <= creation < fill; delay contract enforced",
+    "common_event_endpoint": "close of sixth exchange session counting planned sell-execution day as day 1; fixed at intent",
+    "static_cover": "Observed 3% decline then next legal fill slot, else first legal fill slot on session 6",
+    "static_decline_fraction": 0.03,
+    "corporate_actions_transform_trigger_prices": true,
+    "open_cover_orders_at_event_endpoint": "value and preserve; no forced close or reset",
+    "capacity_participation_rule": null,
+    "delay_latency_contract": null,
+    "fee_table_with_evidence": null,
+    "commission_rate_assumption": 0.00025,
+    "minimum_commission_cny": 5,
+    "baseline_slippage_per_side": 0.0002,
+    "slippage_in_fill_price_not_duplicated_in_fees": true,
+    "stamping_transfer_other_tax": "effective-date verified table; no silently zero unknown fees",
+    "legacy_r42_compatibility_mode_is_separate": true
+  },
+  "repair": {
+    "risk_set": "all filled, awaiting-cover states on the shared static reference path; no hindsight mistake filter",
+    "target": "A(e,u) = [wealth at common endpoint after buy-next-legal-slot minus wealth after continuing R0] / N_e",
+    "threshold": 0.001,
+    "max_early_cover_commitments_per_intent": 1,
+    "decision_grid": "completed 5-minute bars",
+    "fallback": "R0",
+    "common_reference_arm": "B_R_repair_ref",
+    "reference_intent_source_independent_of_dynamic_arms": true,
+    "no_new_sale_before_common_endpoint_or_while_reference_or_own_cover_pending": true,
+    "quantity_equality": "local clones equal; recursive accounts may diverge naturally",
+    "fixed_early_diagnostic": "first legal open on second intended sell-execution session"
+  },
+  "prediction": {
+    "tasks": [
+      "Y_sell",
+      "A_repair"
+    ],
+    "separate_model_heads": true,
+    "task_input_schemas": [
+      "sell_pre",
+      "repair_post"
+    ],
+    "future_fill_information_in_sell_pre": false,
+    "models": [
+      "D",
+      "DP",
+      "DPV"
+    ],
+    "daily_columns": [
+      "r5",
+      "r20",
+      "r60",
+      "vol20",
+      "amount_to_lag20_mean",
+      "close_range_position",
+      "distance_ma20",
+      "ma20_to_ma60",
+      "distance_20d_peak"
+    ],
+    "common_state_is_task_specific_and_shared_across_models": true,
+    "dp_price_columns": [
+      "return_from_session_open",
+      "prefix_realized_log_volatility",
+      "single_scalar_last_up_to_6_bar_cumulative_return_with_count",
+      "last_5_complete_session_realized_vol_mean"
+    ],
+    "dp_includes_minute_volume": false,
+    "dp_recent_return_crosses_session": false,
+    "dpv_base_columns": [
+      "P11_carry",
+      "P11_recover",
+      "P04_up_big",
+      "P04_up_small",
+      "P04_down_big",
+      "P04_down_small",
+      "Rank_buy",
+      "Rank_sell"
+    ],
+    "dpv_add_each_3_session_same_slot_change": true,
+    "volume_denominator": "prior 20 sessions same-slot volume median; excludes current session",
+    "p04_big_volume_ratio": 1.5,
+    "p04_window_sessions": 3,
+    "rank_efficiency_window_sessions": 5,
+    "rank_lookback": 120,
+    "rank_minimum_valid": 60,
+    "intraday_features": "same-clock historical prefixes only; no future bar; P11 selection limited to completed morning slots",
+    "sell_candidates": "all pure-daily high-state code-dates; do not prefilter by F",
+    "pure_daily_high_state": "r20>0, P>MA20>MA60, P>=0.97*max(last20 completed daily closes including the just-completed signal day)",
+    "sell_candidate_weight": "one per code-date",
+    "repair_weight": "one per event split across common-reference at-risk slots after labels mature",
+    "learner": "weighted ridge",
+    "ridge_lambda_times_weight_sum": 0.1,
+    "intercept_penalized": false,
+    "preprocessing": "training-only weighted medians+missing flags, weighted mean/std, clip[-5,5], recenter; constant std=1",
+    "historical_training": "annual past-only mature-label leave-fixed-group diagnostics; MY never trains",
+    "prospective_training": "fit once before T_lock, no retraining during primary sample",
+    "minimum_mature_training_events": 60,
+    "minimum_training_market_day_span": 252,
+    "probability_scoring_auxiliary_only": [
+      "Brier",
+      "calibration_slope"
+    ],
+    "sell_predictions_control_b_sale_actions": false,
+    "purge_rule": "exclude any training label crossing test start or not matured and available at fit time; no post-T0 label feeds frozen models",
+    "incremental_claim_scope": "conditional on predefined D/DP, fixed basket and execution; not complete size/industry independence or a market causal mechanism"
+  },
+  "random_control": {
+    "paths": 1000,
+    "seed_scheme": "SeedSequence([43,int(code),draw_id,purpose_id])",
+    "actions": [
+      "skip",
+      "wait1",
+      "wait2",
+      "wait3"
+    ],
+    "state": "sign of past20-session median peer return, stock20-vol relative to its past120 median with min60; missing explicit",
+    "fit_from_prelock_completed_confirmation_windows_only": true,
+    "shrinkage_pseudo_count": 20,
+    "no_global_support_fallback": [
+      0.25,
+      0.25,
+      0.25,
+      0.25
+    ],
+    "update_after_lock": false,
+    "condition_on_future_sale_count": false,
+    "use_all_generated_paths": true,
+    "independent_market_observations": false,
+    "scope": "confirmation conditional on F entry, not independent validation of all minute information"
+  },
+  "inference": {
+    "family_method": "Holm",
+    "family_alpha": 0.05,
+    "family_size": 4,
+    "within_hypothesis_combination": "intersection-union max p",
+    "nav_minimum_daily_log_advantage": 5e-05,
+    "mse_minimum_relative_improvement": 0.01,
+    "hypotheses": [
+      {
+        "id": "H1",
+        "subcomparisons": [
+          "B_N vs V00",
+          "B_R_native vs H_R",
+          "B_R_native vs online_state_random_R"
+        ],
+        "metric": "paired daily basket log-return difference",
+        "subtest_count": 3
+      },
+      {
+        "id": "H2",
+        "subcomparisons": [
+          "DPV_repair vs B_R_repair_ref"
+        ],
+        "metric": "paired daily basket log-return difference",
+        "subtest_count": 1
+      },
+      {
+        "id": "H3",
+        "subcomparisons": [
+          "Y_sell:DPV vs DP",
+          "Y_sell:DPV vs D",
+          "A_repair:DPV vs DP",
+          "A_repair:DPV vs D"
+        ],
+        "metric": "weighted mean of 0.99*base_squared_loss - DPV_squared_loss",
+        "subtest_count": 4
+      },
+      {
+        "id": "H4",
+        "subcomparisons": [
+          "DPV_repair vs DP_repair",
+          "DPV_repair vs D_repair"
+        ],
+        "metric": "paired daily basket log-return difference",
+        "subtest_count": 2
+      }
+    ],
+    "financial_aggregation": "sum independent equal-initial-capital security NAVs, then take daily log changes",
+    "random_aggregation": "average each complete random basket path daily log growth",
+    "bootstrap_type": "synchronized circular calendar block",
+    "block_market_days": 60,
+    "sensitivity_block_days": [
+      20,
+      120
+    ],
+    "replicates": 10000,
+    "seed": 43,
+    "one_sided_p": "(1 + count(centered_bootstrap_error >= estimate - null_margin)) / (B+1)",
+    "ordinary_interval": "basic 95%; not simultaneous family-wise confidence",
+    "price_paths_resampled_and_reexecuted": false,
+    "cross_stock_independent_resampling": false,
+    "minute_rows_independent": false,
+    "missing_hypotheses_removed_from_family": false
+  },
+  "evaluation_gates": {
+    "prospective_market_days": 504,
+    "power_target": 0.8,
+    "low_power_can_collect_observations": true,
+    "low_power_status": "POWER_LIMITED; no automatic promotion at endpoint",
+    "minimum_mature_common_sale_events": 100,
+    "severe_opportunity_loss_threshold": 0.05,
+    "tail_support": "count paired events with either arm severe; count union, not discordance",
+    "minimum_tail_union_events_per_comparison": 20,
+    "severe_probability_noninferiority_upper95": 0.01,
+    "worst_decile_loss_noninferiority_upper95": 0.005,
+    "observed_mdd_max_absolute_deterioration": 0.01,
+    "confirmed_risk_reduction_claim_requires_multiplicity_budget": true,
+    "stress_slippage_per_side": 0.0007,
+    "stress_extra_5m_slots": 1,
+    "stress_extra_market_sessions": 1,
+    "stress_promotion_rule": "increment advantage retains positive direction under 7bp/side and extra one slot; full-session delay separately reports fragility",
+    "optional_extension_until_significance": false,
+    "statuses": [
+      "PASS",
+      "FAIL",
+      "INCONCLUSIVE",
+      "NOT_ELIGIBLE",
+      "ABORTED"
+    ]
+  },
+  "preregistration_to_complete": {
+    "t_lock_utc": null,
+    "t_lock_beijing": null,
+    "t0": null,
+    "t_end": null,
+    "final_research_commit": null,
+    "executor_version": null,
+    "model_training_cutoffs_and_weight_hashes": null,
+    "feature_schema_hashes": null,
+    "source_snapshot_manifest": null,
+    "exposure_log": null,
+    "cost_and_execution_evidence": null,
+    "random_probability_tables": null,
+    "initial_account_state_hashes": null,
+    "power_report": null,
+    "property_test_receipts": null,
+    "formal_start_allowed": false
+  }
+}
