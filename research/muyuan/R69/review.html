@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>牧原股份 R69 · 卖后第五日</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5ef;color:#1c3633;font:15px/1.6 system-ui,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}main{max-width:1140px;margin:auto;padding:28px 4% 60px}
+header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}header{color:#156550;font-weight:600;padding-bottom:14px;border-bottom:1px solid #b9ccc3;letter-spacing:1px;font-size:14px}
+h1{font-size:clamp(25px,3.4vw,40px);line-height:1.2;letter-spacing:-.04em;margin:26px 0 10px}p,small,footer{color:#526863}p{margin:7px 0 14px}small{font-size:13px}h2{font-size:20px;margin:0}
+section{background:white;border:1px solid #d6dfd9;border-radius:12px;margin:20px 0;padding:20px 24px}
+button,select{color:inherit;background:white;border:1px solid #aec3b8;border-radius:7px;padding:7px 10px;font:inherit;cursor:pointer;max-width:100%}nav{gap:5px;justify-content:start}button[aria-pressed=true]{background:#134d41;color:white;border-color:#134d41}
+button:focus-visible,select:focus-visible{outline:3px solid #d89845}
+.metrics{margin:20px 0 8px;display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:14px}
+.metrics div{font-size:13px;color:#62706b;border-left:3px solid #cde2d7;padding-left:12px}
+strong{font-size:23px;display:block;color:#1c3633;font-weight:600}
+.scroll{overflow:auto}svg{display:block;min-width:680px;width:100%;font-size:13px;color:#586d67}svg text{fill:currentColor}
+#detail{margin:6px 0;background:#f1f6f2;padding:9px 12px;border-radius:6px;color:#20483c}
+table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:right;font-size:14px;margin:10px 0}
+th,td{padding:8px 11px;border-bottom:1px solid #e1e9e4}th{background:#e9f0ec;color:#36584c;font-weight:550}
+td:first-child,th:first-child{text-align:left}tr:hover{background:#f5f7f5}
+.pos,a{color:#006c53}.neg{color:#ae491d}.pos,.neg{font-weight:600}
+label{user-select:none;cursor:pointer}input{accent-color:#115f4c}
+@media(max-width:720px){.metrics{grid-template-columns:1fr 1fr}section{padding:14px}strong{font-size:19px}main{padding:20px 3%}nav{font-size:14px}}
+</style>
+<main>
+<header><span>牧原股份　/　R69</span><span>2015.01.05 — 2026.12.25</span></header>
+<h1>卖出第五日，追回还是继续等？</h1>
+<p>7 月前有 11 次卖出后连续五个收盘都没跌破卖出开盘价。等到原规则触发会有 8 次减股，但第六日全追也只有 4 次同时改善股数与净值。</p>
+<section>
+<div class="row"><nav id="recent"></nav><select id="pick" aria-label="54次模拟卖出"></select><label><input type="checkbox" id="hide"> 只看前五日</label></div>
+<div id="metrics" class="metrics"></div>
+<div class="scroll"><svg id="plot" viewBox="0 0 960 252" role="img" aria-label="复权收盘相对卖日开盘的涨跌幅"></svg></div>
+<div id="detail" aria-live="polite"></div>
+<small>卖日为 D1，阴影内为前五个收盘。虚线标出原回补目标。选择图中某日查看收盘涨跌和当日开盘的回补能力。每笔一万股起步，卖出五千股，无历史余款。</small>
+</section>
+<section id="outcome">
+<div class="row"><h2>同一卖日的六种回补路径</h2><small id="until"></small></div>
+<div class="scroll"><table><thead><tr><th>模拟规则</th><th>先接一半卖款</th><th>最后回补</th><th>相对持有股差</th><th>比原规则多得净值（元）</th></tr></thead><tbody id="result"></tbody></table></div>
+<small>均在卖后第 20 个交易日收盘结算。若早已触发原目标，D5 纠错不再启动。若没有符合干预条件，沿用原规则。</small>
+</section>
+<section>
+<h2>45 万元连续账户 · 2026 年 7 月 1 日至 12 月 25 日</h2>
+<p>初始 12,800 股，滚存卖款余头，股息与初始零钱隔离。每次卖出的股数随上笔结果而变。</p>
+<div class="scroll"><table><thead><tr><th>规则</th><th>7 月</th><th>9 月</th><th>11 月</th><th>累计股差</th><th>相对持有净值差（元）</th></tr></thead><tbody id="book"></tbody></table></div>
+<small>11 月 20 日冻结时第三笔尚未闭合。延伸期为已见历史。图中单笔股差与此处账户股差采用不同本金。</small>
+</section>
+<footer>仅历史模拟。<a href="report/events_extended.csv">逐笔配对</a>　<a href="report/attribution.csv">提前回补归因</a>　<a href="report/waves_extended.csv">136 个上涨段</a></footer>
+</main>
+<script src="report/view.js"></script>
+<script>
+const $=id=>document.getElementById(id), label={A:'五日未跌破',B:'曾跌破卖开',target:'已触及目标'};
+const names={T:'T　等待原目标',J:'J　未达标都全追',F:'F　五日未跌破才全追',L:'L　五日未跌破追一半',C:'C　再创新高追一半',K:'K　连续走强提早追一半'};
+const fmt=(n,d=0)=>Number(n).toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d,signDisplay:'exceptZero'});
+const num=(n,d=0)=>'<span class="'+(n<0?'neg':n>0?'pos':'')+'">'+fmt(n,d)+'</span>';
+const row=a=>'<tr>'+a.map(x=>'<td>'+x+'</td>').join('')+'</tr>';
+function show(sale){
+ const x=events.find(y=>y.sale===sale);
+ $('pick').value=sale;
+ for(const b of $('recent').children)b.setAttribute('aria-pressed',b.value===sale);
+ const hide=$('hide').checked;
+ $('outcome').hidden=hide;
+ $('book').closest('section').hidden=hide;
+ const cells=[['第 5 日 · '+x.d5_date,label[x.group]],['第 5 日收盘较卖开',fmt(x.d5,2)+'%'],['按第 5 日收盘估算股差',fmt(x.proxy)+' 股'],['随后有增股机会',hide?'待揭示':x.later_days+' / 16 天']];
+ $('metrics').innerHTML=cells.map(([k,v])=>'<div>'+k+'<strong>'+v+'</strong></div>').join('');
+ const path=x.path.slice(0,hide?5:21);
+ const v=path.map(z=>z[1]), hi=Math.max(1,...v)+1,lo=Math.min(-3,...v)-1;
+ const X=i=>66+866*i/(path.length-1),Y=p=>18+198*(hi-p)/(hi-lo);
+ let art='<rect x="56" y="10" width="'+(X(4)-43)+'" height="210" fill="#edf5ef"/>';
+ for(const tick of [0,-3]){
+   const y=Y(tick);art+='<line x1="50" y1="'+y+'" x2="946" y2="'+y+'" stroke="'+(tick?'#bd682e':'#70867e')+'" stroke-dasharray="'+(tick?'5 4':'none')+'"/><text x="43" y="'+(y+4)+'" text-anchor="end">'+tick+'%</text>';
+ }
+ art+='<polyline points="'+v.map((p,i)=>X(i)+','+Y(p)).join(' ')+'" fill="none" stroke="#11594b" stroke-width="2.75"/>';
+ for(const [i,[day,p]] of path.entries()){
+   art+='<circle cx="'+X(i)+'" cy="'+Y(p)+'" r="'+(i===4?5.5:3.6)+'" fill="'+(i===4?'#b75120':'#11594b')+'"/><text x="'+X(i)+'" y="239" text-anchor="middle">D'+(i+1)+'</text>';
+   if(i<=4||day===x.T[1]||i===20)art+='<text x="'+X(i)+'" y="'+(Y(p)-11)+'" text-anchor="middle" style="font-size:11px">'+fmt(p,1)+'%</text>';
+   const w=866/(path.length-1);
+   art+='<rect tabindex="0" role="button" aria-label="'+day+'" data-i="'+i+'" x="'+(X(i)-w/2)+'" y="8" width="'+w+'" height="236" fill="transparent" style="cursor:pointer"/>';
+ }
+ $('plot').innerHTML=art;
+ function detail(i){const [day,p,q]=path[i];$('detail').textContent=day+'　D'+(i+1)+'　收盘较卖开 '+fmt(p,2)+'%　'+(i===0?'卖出日':q===''?'开盘受限':'若当日开盘一次接回，股差 '+fmt(q)+' 股')}
+ for(const r of $('plot').querySelectorAll('[data-i]'))r.onfocus=r.onclick=r.onmouseenter=()=>detail(+r.dataset.i);
+ detail(4);
+ $('until').textContent='结算日 '+x.maturity;
+ $('result').innerHTML=Object.entries(names).map(([arm,title])=>{
+ const [h,d,c,n]=x[arm];return row([title,h||'—',d,num(c),num(n,2)]);
+ }).join('');
+}
+for(const x of [...events].reverse())$('pick').add(new Option('卖出日　'+x.sale,x.sale));
+for(const x of events.slice(-3)){
+ const b=document.createElement('button');b.value=x.sale;b.textContent=Number(x.sale.slice(5,7))+' 月';b.onclick=()=>show(x.sale);$('recent').append(b);
+}
+$('book').innerHTML=Object.entries(names).map(([arm,title])=>row([title,...recentBook[arm].map((n,i)=>num(n,i===4?2:0))])).join('');
+$('pick').onchange=$('hide').onchange=()=>show($('pick').value);
+show(events.at(-3).sale);
+</script>
+</html>
