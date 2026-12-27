@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>R71 · 牧原股份再卖复盘</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:1010px;padding:28px 20px;background:#f6f5f0;color:#183c35;font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{border-top:4px solid #18483d;padding:14px 0 4px}h1{font-size:clamp(24px,4vw,34px);margin:3px 0}h2{font-size:19px;margin:0}p{margin:8px 0}
+section{background:white;border:1px solid #d9e2dc;border-radius:14px;margin:12px 0;padding:17px 22px}
+.muted,small{font-size:14px;color:#4e675e}.line{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+select,button{font:inherit;color:inherit;background:#fff;border:1px solid #bfccc7;padding:5px 12px;border-radius:7px;cursor:pointer}
+button[aria-pressed=true]{color:white;background:#165d50;border-color:#165d50}#buttons{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{text-align:right;padding:6px 8px;border-bottom:1px solid #e5ece8}th{font-size:14px;font-weight:500;color:#49645b;background:#f5f8f5}td:first-child,th:first-child{text-align:left}
+.box{overflow:auto;margin-top:12px}.bar{height:12px;position:relative;min-width:120px;background:#f3f5f4}.bar:before{content:'';position:absolute;left:50%;height:100%;width:1px;background:#8da59b}
+.bar b{background:#217766;position:absolute;height:100%}.bar b.loss{background:#bd632d}
+.pos{color:#125c4d}.neg{color:#a64e22}#timeline{background:#f3f6f2;padding:12px;border-radius:8px;margin:10px 0}
+#summary{font-weight:600;color:#195f50}#recentTotal{font-weight:600}#recentTotal td{border:0}
+@media(max-width:640px){body{padding:12px 9px}section{padding:13px 11px}.bar{min-width:64px}th,td{font-size:13px;padding:7px 4px}button{font-size:13px;padding:4px 9px}.muted{font-size:13px}}
+</style>
+<header>
+<div class="line"><small>牧原股份　/　R71　历史复盘</small><label>成交假设　<select id="scene"><option value="base">基准 2bp</option><option value="slip7">滑点 7bp</option><option value="T2">双边各延迟一天</option></select></label></div>
+<h1>追回后，下一次卖出值得做吗？</h1>
+<p>卖出后先追回持仓，仍按原目标和期限计算本应买回的开盘。此前跳过新预警，解锁当晚恢复判断。</p>
+</header>
+<section>
+<div class="line"><h2>01　近期交易与解锁日期</h2><small>2026.07.01 — 12.25　/　45 万元起步</small></div>
+<div id="buttons"></div>
+<div class="box"><table><thead><tr><th>卖出日</th><th>卖出股数</th><th>买回日</th><th>解锁日</th><th>锁定收盘数</th><th>增减股</th></tr></thead><tbody id="recent"></tbody></table></div>
+<p class="muted" id="detail"></p>
+</section>
+<section>
+<div class="line"><h2>02　把同一笔再卖拆成三种选择</h2><label>再卖日期　<select id="pick"></select></label></div>
+<p class="muted">2015 年起持续持有的研究账户，主期截至 2026 年 6 月。仅比较实际受限制的额外卖出，每次从自由追回账户当时的持仓和卖款余头开始。</p>
+<div id="timeline"></div>
+<div class="box"><table><thead><tr><th>选择</th><th>回补日</th><th>净股差</th><th>少买　 /　 多买</th><th>净值差（元）</th></tr></thead><tbody id="choices"></tbody></table></div>
+<p id="summary"></p><p id="all" class="muted"></p>
+</section>
+<footer class="muted">第一张表为连续回放。第二张表只改变当前一笔，按同一终点与不卖对比，包含交易成本和权益调整。再卖样本由历史成交选出，不能相加推算账户增股，也不能作为交易指令。</footer>
+<script src="report/view.js"></script>
+<script>
+const el=id=>document.getElementById(id), scene=el('scene'), pick=el('pick');
+let arm='L',cases=[];
+const fmt=(x,d=0)=>Number(x).toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const signed=(v,d=0)=>(v>0?'+':'')+fmt(v,d);
+const cell=(v,d=0)=>'<td class="'+(v<0?'neg':'pos')+'">'+signed(v,d)+'</td>';
+for (let [key,name] of Object.entries({L:'L 追回后限制再卖',K:'K 卖前过滤再加限制',T:'T 原等待',P:'P 仅卖前过滤'})){
+ const b=document.createElement('button');b.textContent=name;b.id=key;b.onclick=()=>{arm=key;showRecent()};el('buttons').appendChild(b);
+}
+function showRecent(){
+ for(let b of el('buttons').children)b.setAttribute('aria-pressed',b.id===arm);
+ const rows=ledger.recent.filter(z=>z.scene===scene.value&&z.arm===arm);
+ const total=rows.reduce((a,z)=>a+Number(z.change),0);
+ el('recent').innerHTML=rows.map(z=>'<tr><td>'+z.sale.slice(5)+'</td><td>'+fmt(z.sold)+'</td><td>'+z.cover.slice(5)+'</td><td>'+(+z.locked_days?z.release.slice(5):'—')+'</td><td>'+z.locked_days+'</td>'+cell(z.change)+'</tr>').join('')+'<tr id="recentTotal"><td colspan="5">期末持有 '+fmt(12800+total)+' 股</td>'+cell(total)+'</tr>';
+ el('detail').textContent=({L:'7 月 17 日的预警在锁定期内。即使允许观察，该预警也因未按时确认而失效。',K:scene.value==='T2'?'7 月首次卖点被过滤，延迟成交下两笔均按原规则回补。':'7 月首次卖点被过滤。11 月的回补结果在解锁前已经确定。',T:'达到原回落目标或到期才买回，没有提前追回。',P:'卖前过滤跳过 7 月，9 月和 11 月均按原规则等待。'})[arm];
+}
+function showCase(){
+ const z=cases[+pick.value];
+ el('timeline').textContent='首次追回 '+z.first_cover+'　→　再卖预警 '+z.origin+'　→　原时钟解锁 '+z.unlock+'。自由账户在 '+z.sale+' 再卖 '+fmt(z.sold)+' 股，卖款余头 '+fmt(z.carry,2)+' 元。';
+ const scale=50/Math.max(1,Math.abs(z.actual_delta),Math.abs(z.wait_delta));
+ el('choices').innerHTML=[['跳过再卖','—',0,0],['自由账户',z.cover,z.actual_delta,z.actual_excess],['再卖后等',z.release,z.wait_delta,z.wait_excess]].map(([name,date,d,v])=>'<tr><td>'+name+'</td><td>'+date+'</td>'+cell(d)+'<td><div class="bar"><b class="'+(d<0?'loss':'')+'" style="left:'+Math.min(50,50+d*scale)+'%;width:'+Math.abs(d*scale)+'%"></b></div></td>'+cell(v,2)+'</tr>').join('');
+ el('summary').textContent='截至 '+z.end+'，再卖后等回落与自由账户相比，股数差 '+signed(z.wait_delta-z.actual_delta)+' 股，净值差 '+signed(z.wait_excess-z.actual_excess,2)+' 元。';
+ el('all').textContent='当前场景共 '+cases.length+' 笔。再卖后等回落比不卖增股 '+cases.filter(x=>x.wait_delta>0).length+' 笔，比自由账户多买 '+cases.filter(x=>x.wait_delta>x.actual_delta).length+' 笔。自由账户按原动态规则执行，可能先达到普通回补目标。';
+}
+function refresh(){
+ const previous=cases[+pick.value]?.origin||'2021-04-26';
+ cases=ledger.cases.filter(z=>z.scene===scene.value);
+ pick.replaceChildren();cases.forEach((z,j)=>pick.add(new Option(z.sale,j)));
+ pick.value=Math.max(0,cases.findIndex(z=>z.origin===previous));showRecent();showCase();
+}
+scene.onchange=refresh;pick.onchange=showCase;refresh();
+</script>
+</html>
