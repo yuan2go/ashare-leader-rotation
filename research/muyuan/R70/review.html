@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>R70 牧原股份 · 卖出后多等一天的代价</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:980px;padding:32px 22px;background:#f4f5ef;color:#153c34;font:16px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(24px,4vw,35px);margin:5px 0}p{margin:7px 0}small,.note{color:#51695f;font-size:14px}header{border-top:4px solid;padding:14px 0}
+section{background:#fff;border:1px solid #d8e1d9;border-radius:12px;padding:16px 20px;margin:12px 0}
+.line,.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+.row{display:grid;grid-template-columns:repeat(3,1fr);margin:14px 0}
+.row div{border-left:2px solid #accac0;padding-left:14px}
+b{font-size:24px;display:block}strong{font-size:18px}select,button{border:1px solid #adbbb1;border-radius:7px;background:white;padding:7px 10px;font:inherit;color:inherit;max-width:100%}
+input{accent-color:#146452}input[type=range]{flex:1;min-width:100px}button{cursor:pointer}button:disabled{opacity:.4}
+#action{background:#e0eee4;color:#185e4e;padding:4px 14px;border-radius:5px}#action.chase{background:#f7e9dc;color:#9b461e}
+.track{background:#eff3f1;border-radius:3px;overflow:hidden;height:9px;flex:1}
+.track div{height:100%;background:#258371}#negative{background:#c47a45}
+.num{min-width:80px;text-align:right}#result{background:#f5f1e7;padding:12px}
+@media(max-width:620px){body{padding:14px 10px}section{padding:14px 10px}.row{grid-template-columns:1fr}.row div{display:flex;justify-content:space-between;align-items:center}b{font-size:19px}.line{gap:6px}}
+</style>
+<header><small>牧原股份　／　R70　　2015.01 — 2026.12.25　　历史回放</small>
+<h1>次开追回，还是等回落？</h1>
+<p>把两种选择换算成股数。以原卖出数量为基准，负数表示买回后仍缺股。</p></header>
+<section>
+<div class="line"><label for="pick">选择账户和卖出日</label><select id="pick"></select></div>
+<p id="meta" class="note"></p>
+<div class="line"><button id="back" aria-label="上一交易日">←</button><input id="day" type="range" min="0" value="0" aria-label="选择交易日"><button id="next" aria-label="下一交易日">→</button></div>
+<div class="line"><strong id="date"></strong><span id="action"></span></div>
+<p id="state" class="note"></p>
+</section>
+<section aria-live="polite">
+<strong>预计买回后多出或少了多少股</strong>
+<div class="row"><div>收盘价粗估<b id="close"></b></div><div>次开追回<b id="now"></b></div><div>按原规则等待<b id="wait"></b></div></div>
+<div class="line"><span>等待的预期收益</span><div class="track"><div id="positive"></div></div><span id="up" class="num"></span></div>
+<div class="line"><span>等待的预期损失</span><div class="track"><div id="negative"></div></div><span id="down" class="num"></span></div>
+<div class="row"><div>等待减追回<b id="edge"></b></div><div>等待多买的频率<b id="freq"></b></div><div>最差一成平均损失<b id="tail"></b></div></div>
+<p class="note" id="why"></p>
+</section>
+<section>
+<label><input type="checkbox" id="reveal"> 展开事后结果</label>
+<p id="result" hidden></p>
+</section>
+<p class="note">T 以原卖点等待，P 先过滤反弹中的卖点。两者从 2026 年 7 月 1 日以 45 万元独立建仓。单笔对照从一万股开始。这里只展示等待路径中尚未触发回补的交易日。首次触发追回之后的日期仅供假设仍在等待时复盘。</p>
+<p class="note">卖出日为 D1。收盘达到卖开价的 97% 或更低，或到 D20，均在次开回补。此前按历史情景逐日估计，等待净差 ≤ −100 股即触发追回。长条为配对股差正部、负部各自的加权均值。历史频率不能当作未来概率。研究规则未通过稳定性验证。</p>
+<script src="report/view.js"></script>
+<script>
+const el=id=>document.getElementById(id), put=(id,v)=>el(id).textContent=v;
+const pick=el('pick'),slider=el('day'),reveal=el('reveal');
+const fmt=(x,d=2)=>x===''?'—':x.toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const signed=x=>x===''?'—':(x>0?'+':'')+fmt(x);
+for(const key of Object.keys(data.series)){
+  const [arm,date]=key.split(' ');
+  pick.add(new Option(({T:'T · 原卖点',P:'P · 卖前过滤',I:'单笔对照'})[arm]+'　'+date,key));
+}
+function paint(){
+ const rows=data.series[pick.value], i=Number(slider.value);
+ const r=Object.fromEntries(data.fields.map((field,j)=>[field,rows[i][j]]));
+ const ok=r.edge!=='', earlier=rows.slice(0,i).some(v=>v[data.fields.indexOf('chase')]);
+ el('back').disabled=i===0; el('next').disabled=i===rows.length-1;
+ put('meta','应补 '+fmt(r.due,0)+' 股　可用卖款 '+fmt(r.budget)+' 元　同组 '+r.n+' / 全库 '+r.N+' 段');
+ put('date',r.asof+'　D'+r.D+' 收盘');
+ put('action',(!ok?'样本不足，按原规则等待':r.chase?'触发次开追回':'继续等待')+(earlier?'（假设未追）':''));
+ el('action').className=r.chase?'chase':'';
+ put('state','收盘相对卖开 '+signed(r.move_pct)+'%　'+(r.state==='A'?'卖出以来每次收盘都不低于卖开':'卖出后曾收低于卖开'));
+ put('close',signed(r.close_delta)); put('now',signed(r.immediate)); put('wait',signed(r.wait));
+ put('up',fmt(r.upside)); put('down',fmt(r.downside)); put('edge',signed(r.edge));
+ put('freq',ok?fmt(100*r.p_up)+'%':'—'); put('tail',fmt(r.tail));
+ const scale=Math.max(r.upside,r.downside,1);
+ el('positive').style.width=(r.upside/scale*100)+'%'; el('negative').style.width=(r.downside/scale*100)+'%';
+ put('why',ok?'等待比追回预计'+(r.edge<0?'少':'多')+'买 '+fmt(Math.abs(r.edge))+' 股，与追回门槛相距 '+fmt(Math.abs(r.edge+100))+' 股。收盘粗估仅供比较，无法按已知收盘价成交。':'估值至少需要 10 段成熟历史且同组有样本。空值没有按零计。');
+ el('result').hidden=!reveal.checked;
+ put('result',!reveal.checked?'':r.real_open? r.real_open+' 追回 '+signed(r.actual_now)+' 股，等待 '+signed(r.actual_wait)+' 股。等待减追回 '+signed(r.actual_edge)+' 股。均按比较日股数口径。':'尚未成熟。');
+}
+function reset(){slider.max=data.series[pick.value].length-1;slider.value=0;reveal.checked=false;paint()}
+pick.onchange=reset;slider.oninput=paint;reveal.onchange=paint;
+el('back').onclick=()=>{slider.stepDown();paint()};el('next').onclick=()=>{slider.stepUp();paint()};
+pick.value='P 2026-11-20';reset();
+</script>
+</html>
