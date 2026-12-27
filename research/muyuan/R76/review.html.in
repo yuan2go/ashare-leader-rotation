@@ -1,0 +1,79 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R76 · 牧原股份卖压复盘</title>
+<style>
+*{box-sizing:border-box}body{max-width:1110px;margin:auto;background:#f4f5f0;color:#192e36;font:15px/1.65 system-ui;font-variant-numeric:tabular-nums;padding:24px}
+header{display:flex;justify-content:space-between;padding-top:14px;border-top:4px solid #173943;color:#415e66;letter-spacing:.06em;font-size:14px}
+h1{font-size:clamp(24px,3vw,32px);margin:16px 0 6px;line-height:1.3}h2{font-size:19px;margin:0 0 8px}
+p{color:#415b62;margin:7px 0}section{border-radius:12px;background:#fff;border:1px solid #d9e0dc;padding:18px 22px;margin:16px 0}select,button{font:inherit;padding:6px 10px;border-radius:6px;border:1px solid #b3c9c5;background:white;color:inherit;cursor:pointer;margin:4px 4px 4px 0;max-width:100%}button.active,button:hover{color:white;background:#175455;border-color:#175455}
+.cap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px;align-items:center}.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}.box{background:#eff6f3;padding:14px 16px;border-radius:8px;margin:8px 0}.box b{font-size:18px}small,footer{color:#516c72;font-size:13px}
+table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}th,td{padding:7px 5px;border-bottom:1px solid #e5e9e8}th{color:#47616a;font-weight:600;font-size:14px}
+.pos,a{color:#006f64}.neg{color:#b54e2c}.sc{overflow:auto}.chart{display:grid;grid-template-columns:54px 1fr 61px;gap:5px 9px;align-items:center;margin:8px 0}
+.track{background:#f1f3f2;border-radius:3px;overflow:hidden}.track div{height:14px;background:#158075}.track .old{background:#91a2aa}.chart strong{text-align:right}#why{min-height:3.3em}
+tr.mark{background:#e8f4ee}#grid button{padding:2px 8px;font-size:14px}#current{font-weight:600}
+@media(max-width:740px){body{padding:12px}.grid{display:block}section{padding:14px;margin:12px 0}button,select{font-size:14px}td,th{font-size:13px}header{font-size:12px}}
+</style>
+<header><b>R76　/　牧原股份</b><span>2015.01.05 — 2026.12.25</span></header>
+<h1>卖压变大，价格守住了吗？</h1>
+<p>四个重点案例都达到目标。但只看资金方向也能做到。主期有 6 次需要价格条件作选择，额外跳过 4 次，避开两次减股，也错过两次增股。</p>
+<section>
+<div class="cap"><div id="quick"></div><select id="pick" aria-label="全部确认卖点"></select></div>
+<p id="current"></p>
+<div class="grid">
+<div><h2>普通大单的单位价格冲击</h2>
+<div id="bars"></div>
+<p id="math"></p>
+<small>只统计普通大单净卖出日。每 1 个百分点的累计净卖压对应多少个百分点的累计下跌。越低表示同等净卖压下跌得越少。</small></div>
+<div><h2>预警当日的判断</h2><div class="box"><b id="call"></b><p id="why"></p></div><div id="flow"></div></div>
+</div>
+</section>
+<section><h2>最近五日的价格与资金</h2><p>金额为主动买入减主动卖出，单位万元。最后一列依次排除该日，检查结论是否改变。</p>
+<div class="sc"><table><thead><tr><th>日期</th><th>收盘涨跌</th><th>大单差</th><th>特大单差</th><th>收盘位置</th><th>排除该日后 A</th></tr></thead><tbody id="daily"></tbody></table></div>
+<p id="sense"></p></section>
+<section><h2>事后核对　·　每次独立重置一万股</h2><p id="after"></p>
+<div class="sc"><table><thead><tr><th>规则</th><th>动作</th><th>回补股差</th><th>满 20 日净值差（元）</th></tr></thead><tbody id="pair"></tbody></table></div>
+<small>单笔以卖出五千股为起点，跳过则相对持有差为零。连续账户的卖量和余款另计。</small></section>
+<section><h2>同样跳过 4 笔，价格条件选得好吗？</h2>
+<p>主期仅有以下 6 笔特大单净买入、两档合计非正。下拉切换所有四选组合。底色标出跳过的预警，点击日期可回到上方查看。</p>
+<select id="choice" aria-label="六选四等次数比较"></select>
+<div id="score" class="box" aria-live="polite"></div>
+<div class="sc"><table><thead><tr><th>预警日</th><th>近 5 日冲击</th><th>此前 20 日</th><th>形态</th><th>原回补股差</th><th>本组合</th></tr></thead><tbody id="grid"></tbody></table></div>
+<small>全部 15 种组合仅用于等次数对照。汇总采用独立回放的股差与净值差，不能相加作为账户盈利。</small>
+</section>
+<footer>重复历史模拟　·　<a href="report/waves_extended.csv">所有波段</a>　/　<a href="report/accounts.csv">账户</a>　/　<a href="report/cycles.csv">逐笔成交</a>　/　<a href="report/restore.csv">恢复卖点</a></footer>
+<script>
+const [cases,choices]=/*DATA*/;
+const el=id=>document.getElementById(id),shape={relay:'上涨中继',top:'局部顶',timeout:'未决'};
+const fmt=(v,k=2,u='')=>v===''?'—':(v>0?'+':'')+(+v).toFixed(k)+u;
+const fixed=x=>x===''?'—':(+x).toFixed(3);
+const tone=x=>x>0?'pos':x<0?'neg':'';
+const action=x=>+x?'跳过':'卖出';
+function view(day){
+ const z=cases.find(v=>v.origin===day);
+ el('pick').value=day;
+ [...el('quick').children].forEach(b=>b.classList.toggle('active',b.value===day));
+ el('current').textContent='第 '+z.wave+' 段上涨　·　预警 '+day+'　·　原确认 '+z.decision+'　·　原模拟卖出 '+z.sale;
+ const peak=Math.max(0.001,+z.L_I5,+z.L_I20);
+ el('bars').innerHTML=[['近 5 日',z.L_I5,''],['前 20 日',z.L_I20,'old']].map(([name,x,cls])=>'<div class="chart"><span>'+name+'</span><div class="track"><div class="'+cls+'" style="width:'+100*x/peak+'%"></div></div><strong>'+fixed(x)+'</strong></div>').join('');
+ el('math').textContent=z.L_I5===''?'近期缺乏有效卖压观测。':'近五日有 '+z.L_count5+' 个普通大单净卖出日。只累加下跌幅度，合计 '+fixed(z.L_drop5)+' ÷ 净卖压之和 '+fixed(z.L_pressure5)+'。';
+ el('call').textContent='候选 A　'+action(z.A);
+ el('why').textContent=!+z.available?'连续数据不足，沿用原等待规则。':+z.M?'五日合计为正，沿用 M 跳过。无需判断单位冲击。':!+z.extra?'合计与特大单均非正，没有触发卖前保护。':+z.A?'特大单净买入，普通大单的单位冲击下降，额外跳过。':z.L_absorbed===''?'参考不足，回到 M。':'特大单净买入，但普通大单的单位冲击没有下降。';
+ el('flow').textContent='大单 '+fmt(z.L,3,'%')+'　特大单 '+fmt(z.E,3,'%')+'　合计 '+fmt(z.C,3,'%');
+ el('daily').innerHTML=z.days.map(x=>'<tr><td>'+x.date+'</td>'+['ret','L','E'].map(k=>'<td class="'+tone(x[k])+'">'+fmt(x[k],2,k==='ret'?'%':'')+'</td>').join('')+'<td>'+(x.location===''?'—':(+x.location).toFixed(1)+'%')+'</td><td>'+action(x.without_A)+'</td></tr>').join('');
+ el('sense').textContent=z.days.length?'五次排除中有 '+z.A_flips+' 次会改变决定。收盘位置越接近 100%，越接近当日最高价。':'十日数据不连续。';
+ el('after').textContent=shape[z.label]+'　·　原回补 '+z.t_day+'　·　卖后 20 日内'+(+z.opportunity?'有':'没有')+'多买一手的机会。';
+ el('pair').innerHTML=[['t','原等待 T'],['M','合计 M'],['U','只看资金 U'],['A','资金及价格 A']].map(([k,name])=>'<tr><td>'+name+'</td><td>'+action(z[k])+'</td><td class="'+tone(z[k+'_change'])+'">'+fmt(z[k+'_change'],0)+'</td><td>'+fmt(z[k+'_net'])+'</td></tr>').join('');
+}
+function compare(i){
+ el('choice').selectedIndex=i;
+ const s=choices[i];
+ el('score').textContent='相对 M 共 '+fmt(s.shares,0)+' 股，净值差 '+fmt(s.net)+' 元。另有 '+choices.filter(x=>+x.shares>+s.shares).length+' 组多增股。';
+ el('grid').innerHTML=cases.filter(x=>+x.extra&&x.origin<'2026-07').map(x=>'<tr class="'+(s.dates.includes(x.origin)?'mark':'')+'"><td><button onclick="view(this.value);window.scrollTo(0,0)" value="'+x.origin+'">'+x.origin+'</button></td><td>'+fixed(x.L_I5)+'</td><td>'+fixed(x.L_I20)+'</td><td>'+shape[x.label]+'</td><td>'+fmt(x.t_change,0)+'</td><td>'+(s.dates.includes(x.origin)?'跳过':'卖出')+'</td></tr>').join('');
+}
+el('choice').innerHTML=choices.map((x,i)=>'<option>组合 '+(i+1)+( +x.chosen?' · 事前候选 A':'')+'　'+fmt(x.shares,0)+' 股</option>').join('');
+el('choice').onchange=e=>compare(e.target.selectedIndex);
+el('quick').innerHTML=cases.filter(z=>z.origin==='2022-06-01'||z.origin>='2026-07').map(z=>'<button value="'+z.origin+'" onclick="view(this.value)">'+z.origin+'</button>').join('');
+el('pick').innerHTML=cases.map(z=>'<option value="'+z.origin+'">'+z.origin+'　'+shape[z.label]+'</option>').join('');
+el('pick').onchange=e=>view(e.target.value);
+compare(choices.findIndex(z=>+z.chosen));view('2022-06-01');
+</script></html>
