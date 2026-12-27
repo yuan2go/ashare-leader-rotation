@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>R72 · 牧原股份再次卖出复盘</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f5ef;color:#173934;font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums;max-width:1000px;margin:auto;padding:24px}
+header{padding:14px 0 0;border-top:4px solid #164b42}
+h1{font-size:clamp(23px,3vw,32px);margin:5px 0}h2{font-size:18px;margin:0}p{margin:7px 0}
+section{background:white;border:1px solid #d7e3df;border-radius:14px;padding:17px 23px;margin:14px 0}
+.line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+small,footer,.note{font-size:14px;color:#50665f}select{font:inherit;color:inherit;padding:6px 10px;border:1px solid #abc0b9;background:white;border-radius:7px}
+.scroll{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap;margin:9px 0}
+th,td{padding:5px 8px;text-align:right;border-bottom:1px solid #e6eae8}th{font-weight:500;background:#f1f5f3;color:#496158}td:first-child,th:first-child{text-align:left}
+.bar{position:relative;min-width:150px;background:#f1f3f0;height:10px}
+.bar:before{content:'';position:absolute;left:50%;height:100%;width:1px;background:#78968a}
+.bar div{height:100%;position:absolute}.pos{color:#04685d}.neg{color:#a0441c}
+.hl{background:#e5f2ed;font-weight:600}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:12px 0}
+.cards div{border-left:2px solid #94b7a9;padding-left:13px}.cards b{display:block;font-size:21px}
+#check{display:flex;gap:12px;flex-wrap:wrap;margin:10px 0}#check div{background:#f2f5f3;padding:10px 14px;flex:1;border-radius:6px}
+#check div:last-child{background:#fcf1df;color:#82451d}#check b{display:block}
+@media(max-width:630px){body{padding:12px 9px}section{padding:13px 10px}th,td{font-size:13px;padding:5px 4px}.bar{min-width:90px}.cards{grid-template-columns:1fr}.cards div{display:flex;justify-content:space-between}.cards b{font-size:16px}}
+</style>
+<header>
+<div class="line"><small>R72　/　牧原股份　　历史回放</small><label>成交假设　<select id="scene"><option value="base">2bp 基准</option><option value="slip7">7bp 滑点</option><option value="T2">双边各迟一天</option></select></label></div>
+<h1>首次追回后，第二次卖出该等多久？</h1>
+<p>原等待时钟结束前，允许再次确认卖出。第二笔只按自己的 3% 回落目标或第 20 个收盘触发回补。</p>
+</header>
+<section>
+<div class="line"><h2>01　账户增股与净值</h2><label>区间　<select id="window"><option value="extended">2026.07.01 — 12.25</option><option value="main">2015.01.05 — 2026.06.30</option></select></label></div>
+<div class="scroll"><table><thead><tr><th>策略</th><th>较持有增减股</th><th>少买　 /　 多买</th><th>净值差（元）</th><th>最大回撤</th></tr></thead><tbody id="accounts"></tbody></table></div>
+<p class="note" id="comment"></p>
+</section>
+<section>
+<div class="line"><h2>02　主期再卖的同资金对照</h2><label>卖出日　<select id="pick"></select></label></div>
+<p class="note" id="dates"></p>
+<div class="cards"><div>原高突破幅度<b id="rise"></b></div><div>上涨效率变化<b id="eff"></b></div><div>事后 20 日严格顶部<b id="top"></b></div></div>
+<p class="note" id="shape"></p>
+<div class="scroll"><table><thead><tr><th>局部选择</th><th>回补日</th><th>股数差</th><th>少买　 /　 多买</th><th>净值差（元）</th></tr></thead><tbody id="cases"></tbody></table></div>
+<strong id="finding"></strong><p class="note" id="count"></p>
+</section>
+<section>
+<h2>03　2026 年 7 月 17 日为什么没有再卖？</h2>
+<p>下列数字是当日收盘高于此前五日最低收盘的幅度。跌破才会确认。</p>
+<div id="check"></div>
+<p class="note">四次都未跌破，观察结束。7 月 24 日事后确认已有 5% 回撤。若 7 月 20 日直接卖出，一万股独立对照到 8 月 5 日多买 200 股。该笔未实际执行，未计入账户。</p>
+</section>
+<footer>第一表每个区间以 45 万元重启。第二表只列 2015 年起的主期事件，每次从 B 的同一持仓和卖款比较，按共同终点计价，不连续复利。不同成交假设会改变样本和金额。历史已见，不能用作未来收益承诺。</footer>
+<script src="report/view.js"></script>
+<script>
+const el=id=>document.getElementById(id), put=(id,t)=>el(id).textContent=t,scene=el('scene'),pick=el('pick'),period=el('window');
+const fmt=(v,d=0)=>v.toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const signed=(v,d=0)=>(v>0?'+':'')+fmt(v,d);
+const cell=(v,d=0)=>'<td class="'+(v<0?'neg':'pos')+'">'+signed(v,d)+'</td>';
+function bar(v,m){return '<td><div class="bar"><div style="background:'+(v<0?'#bb632e':'#267563')+';left:'+Math.min(50,50+50*v/m)+'%;width:'+50*Math.abs(v)/m+'%"></div></div></td>'}
+let rows=[];
+function accounts(){
+ const a=book.summary.filter(z=>z.scene===scene.value&&z.window===period.value);
+ const names={T:'原等待 T',V:'自由追回 V',L:'禁止再卖 L',B:'再卖后等待 B',P:'仅卖前过滤 P',X:'过滤后再卖等待 X'};
+ const max=Math.max(1,...a.map(z=>Math.abs(z.delta)));
+ el('accounts').innerHTML=Object.keys(names).map(k=>{
+ const z=a.find(z=>z.arm===k);return '<tr class="'+(k==='B'?'hl':'')+'"><td>'+names[k]+'</td>'+cell(z.delta)+bar(z.delta,max)+cell(z.excess,2)+'<td>'+fmt(z.dd,2)+'%</td></tr>'}).join('');
+ const b=a.find(z=>z.arm==='B');
+ put('comment','B 共闭合 '+b.closed+' 笔，实际再卖 '+b.resales+' 笔，其中禁止提前追回 '+b.denied+' 笔。'+(b.resales?'主期用了已观察过的机会。':'近期没有实际再卖，B 与 V 相同。'));
+}
+function detail(){
+ const z=rows[+pick.value];
+ put('dates',z.first_cover+' 首次追回，'+z.origin+' 再次预警，'+z.decision+' 确认。再卖 '+fmt(z.sold)+' 股。');
+ put('rise',z.same_wave?signed(z.breakout_pct,2)+'%':'跨波段');put('eff',z.same_wave?signed(z.eff_change_pct,2)+'%':'不比较');
+ put('top',z.strict?'是':'否');
+ put('shape','确认后 20 个收盘要从预警高点回落至少 5%，且始终没有创新高。'+(z.known?'此例在确认时已知原局部标签，剔出预测比较。':'严格顶部只能事后认定。'));
+ const m=Math.max(1,Math.abs(z.free_delta),Math.abs(z.wait_delta));
+ el('cases').innerHTML=[['不再卖','—',0,0],[z.denied?'允许早追':'未触发早追',z.free_day,z.free_delta,z.free_excess],['按原目标等待',z.wait_day,z.wait_delta,z.wait_excess]].map(([k,date,d,v])=>'<tr><td>'+k+'</td><td>'+date+'</td>'+cell(d)+bar(d,m)+cell(v,2)+'</tr>').join('');
+ put('finding','截至 '+z.terminal+'，等待比允许早追的股数差为 '+signed(z.gain)+' 股，净值差为 '+signed(z.nav_gain,2)+' 元。');
+ put('count','本场景 '+rows.length+' 笔中，等待多买 '+rows.filter(x=>x.gain>0).length+' 笔，少买 '+rows.filter(x=>x.gain<0).length+' 笔。切换延迟成交可检查 2024 年 4 月的反例。');
+}
+function refresh(){
+ const origin=rows[+pick.value]?.origin||'2024-04-10';
+ rows=book.details.filter(z=>z.scene===scene.value);
+ pick.replaceChildren();rows.forEach((z,i)=>pick.add(new Option(z.sale,i)));pick.value=Math.max(0,rows.findIndex(z=>z.origin===origin));accounts();detail();
+}
+el('check').innerHTML=book.check.map(z=>'<div>'+z.day.slice(5)+'<b>'+signed(z.vs_low_pct,4)+'%</b></div>').join('');
+scene.onchange=refresh;period.onchange=accounts;pick.onchange=detail;refresh();
+</script>
+</html>
