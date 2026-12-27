@@ -505,10 +505,10 @@ def analyse(data, features, out):
                             burn = f[k + "burn"]
                             bins[
                                 k + "prior",
-                                "inflow"
-                                if burn < 0
-                                else "spent"
+                                "spent"
                                 if f[k + "first_empty"]
+                                else "inflow"
+                                if burn < 0
                                 else "retained",
                             ].append(z)
                         if f[k + "later"]:
@@ -521,7 +521,7 @@ def analyse(data, features, out):
                                 k + "speed",
                                 "adding"
                                 if f[k + "post_speed"] < 0
-                                else "within_one_day"
+                                else "at_least_100pct"
                                 if f[k + "post_speed"] >= 100
                                 else "slower",
                             ].append(z)
@@ -542,6 +542,44 @@ def analyse(data, features, out):
         emit(out, k, rows)
 
 
+def actual_room(h, b, orders, curve, scene):
+    """Independent opportunities under each continuous account's actual sale wallet."""
+    slip = e.SCENARIOS[scene][0]
+    for t in orders:
+        s = h.idx[t["sale"]]
+        if s + 20 > b:
+            continue
+        held = curve[s][0]
+        wallet = curve[s][3]
+        assert wallet == round((t["carry"] + t["proceeds"]) * 100)
+        due = held + t["sold"]
+        ceiling1 = ceiling(t["sold"] + 100, wallet, t["sale"], slip)
+        choices = []
+        for j in range(s + 1, s + 21):
+            bar = h.rows[j]
+            due = increase(due, bar["bonus"])
+            held = increase(held, bar["bonus"])
+            if e.fillable(bar, False):
+                n = e.can_buy(e.open_price(bar, False, slip), wallet, bar["date"])
+                choices.append((held + n - due, bar["date"], bar["open"]))
+        best = max(choices, key=lambda x: x[0])
+        yield dict(
+            origin=t["origin"],
+            sale=t["sale"],
+            sold=t["sold"],
+            wallet=wallet / 100,
+            plus100=ceiling1,
+            action=int(any(x["div"] or x["bonus"] for x in h.rows[s + 1 : s + 21])),
+            lot_days=sum(x[0] >= 100 for x in choices),
+            best=best[0],
+            first_best=best[1],
+            opening=best[2],
+            change=t["change"],
+            cover=t["cover"],
+            why=t["why"],
+        )
+
+
 def accounts(h, subs, out, audit):
     tables = defaultdict(list)
     keys = (*base.prior.KEY, "arm")
@@ -559,7 +597,7 @@ def accounts(h, subs, out, audit):
         a, b = h.idx[start], h.idx[end]
         hold = base.replay(h, a, b, "H", scene)[0]
         recent = window == "extended" and start == base.JUL
-        for arm in (*ARMS, "late_U", "late_D"):
+        for arm in (*ARMS, "late_U", "late_F", "late_D"):
             if arm.startswith("late_") and scene != "base":
                 continue
             key = window, start, end, scene, arm
@@ -569,6 +607,12 @@ def accounts(h, subs, out, audit):
             tables["accounts"].append(row)
             tables["cycles"].extend(dict(**meta, **z) for z in orders)
             tables["cancelled"].extend(dict(**meta, **z) for z in cancel)
+            if window == "main" and arm in ("U", "F", "D", "A"):
+                assert a == 0
+                tables["wallet_room"].extend(
+                    dict(**meta, **item)
+                    for item in actual_room(h, b, orders, path, scene)
+                )
             if arm in ("A", "U", "T"):
                 refrow = accounts[key]
                 for k, v in row.items():
@@ -582,7 +626,7 @@ def accounts(h, subs, out, audit):
                 audit["anchors"] += 1
                 audit["anchor_legs"] += len(orders)
                 audit["anchor_days"] += len(path)
-            if window == "extended" and arm in ("D", "O", "F", "late_D"):
+            if window == "extended" and arm in ("D", "O", "F", "late_D", "late_F"):
                 for j, sub in subs.items():
                     if a <= j < b:
                         assert ledger(sub, a, j, arm, scene)[2] == path[: j - a + 1]
@@ -604,7 +648,7 @@ def accounts(h, subs, out, audit):
                             else "",
                         )
                     )
-            if (window == "main" or recent) and arm in ("D", "U"):
+            if (window == "main" or recent) and arm in ("D", "U", "F"):
                 for cap in base.CAPS[:3]:
                     bench = base.replay(h, a, b, "H", scene, capital=cap)[0]
                     z = ledger(h, a, b, arm, scene, capital=cap)[0]
@@ -622,6 +666,110 @@ def accounts(h, subs, out, audit):
         audit[name] = len(rows)
 
 
+def ceiling(n, wallet, day, slip):
+    """Static no-limit quote in cents. Buy order fees include the minimum."""
+
+    def ok(p):
+        price = e.rounded(p * (1 + slip / 10000))
+        return n * price + e.costs(price, n, False, day) <= wallet
+
+    lo, hi = 0, wallet // n + 1
+    while lo + 1 < hi:
+        mid = (lo + hi) // 2
+        if ok(mid):
+            lo = mid
+        else:
+            hi = mid
+    assert ok(lo) and not ok(hi)
+    return lo / 100
+
+
+def diagnostic(h, ds, bars, features, data, out):
+    balances = []
+    prices = []
+    restore = []
+    for z in data:
+        origin = z["origin"]
+        if z["scene"] == "base" and features[origin]["available"]:
+            i = ds.index(origin)
+            total = 0
+            for j, d in enumerate(ds[i - 9 : i + 1]):
+                bar = bars[d]
+                total += bar["C"]
+                balances.append(
+                    dict(
+                        origin=origin,
+                        date=d,
+                        step=j - 4,
+                        large=float(bar["L"]),
+                        extra=float(bar["E"]),
+                        net=float(bar["C"]),
+                        balance=float(total),
+                    )
+                )
+        if not z["mature"]:
+            continue
+        s = h.idx[z["sale"]]
+        slip = e.SCENARIOS.get(z["scene"], e.SCENARIOS["base"])[0]
+        cash = fill(h.rows[s], 5000, True, slip)[0]
+        one = ceiling(5100, cash, z["sale"], slip)
+        even = ceiling(5000, cash, z["sale"], slip)
+        low = h.rows[h.idx[z["cheapest"]]]["open"]
+        event = any(x["div"] or x["bonus"] for x in h.rows[s + 1 : s + 21])
+        prices.append(
+            dict(
+                origin=origin,
+                scene=z["scene"],
+                sale=z["sale"],
+                cash=cash / 100,
+                even=even,
+                plus100=one,
+                action=int(event),
+                lowest_date=z["cheapest"],
+                lowest=low,
+                room=round(one - low, 2) if not event else "",
+                best=z["best"],
+            )
+        )
+    b = h.idx[base.CUT]
+    origins = [
+        z["origin"]
+        for z in data
+        if z["scene"] == "base" and z["origin"] <= base.CUT and z["added"]
+    ]
+    for scene in SCENES:
+        f = ledger(h, 0, b, "F", scene)[0]
+        u, _, path, _ = ledger(h, 0, b, "U", scene)
+        for day in origins + ["all"]:
+            restored = origins if day == "all" else [day]
+            rows = [
+                dict(x, F=x["U"]) if x["date"] in restored else x
+                for x in h.rows[: b + 1]
+            ]
+            sub = base.History(rows)
+            y, legs, curve, _ = ledger(sub, 0, b, "F", scene)
+            if day == "all":
+                assert curve == path and y == u
+            restore.append(
+                dict(
+                    scene=scene,
+                    restore=day,
+                    delta_F=y["shares"] - f["shares"],
+                    delta_U=y["shares"] - u["shares"],
+                    net_F=round(y["nav"] - f["nav"], 2),
+                    net_U=round(y["nav"] - u["nav"], 2),
+                    change=next((z["change"] for z in legs if z["origin"] == day), ""),
+                    sales=" ".join(z["origin"] for z in legs),
+                )
+            )
+    for name, items in [
+        ("balances", balances),
+        ("ceilings", prices),
+        ("restore", restore),
+    ]:
+        emit(out, name, items)
+
+
 def run(older, d, folder, out):
     out.mkdir(exist_ok=True, parents=True)
     rows, meta = prev.load(older, d)
@@ -630,6 +778,7 @@ def run(older, d, folder, out):
     assert meta == anchor["input"]
     audit = dict(
         protocol=r.sha(HERE / "protocol.md"),
+        diagnostic=r.sha(HERE / "diagnostic.md"),
         R76=r.sha(reference),
         input=meta,
         coverage=[],
@@ -751,6 +900,7 @@ def run(older, d, folder, out):
             for j, sub in subs.items():
                 assert sub.sig == {i: v for i, v in h.sig.items() if i <= j}
             accounts(h, subs, out, audit)
+            diagnostic(h, ds, bars, f, data, out)
     (out / "audit.json").write_text(json.dumps(audit, indent=2) + "\n")
     print({k: v for k, v in audit.items() if k not in ("input", "coverage", "files")})
 

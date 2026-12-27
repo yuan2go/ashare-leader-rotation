@@ -1,0 +1,41 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>牧原 · 54 次卖出机会复盘</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f5ef;color:#152f31;font:15px/1.65 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1100px;margin:auto;padding:30px 22px}header{border-top:5px solid #163836;padding-top:16px}h1{font-size:clamp(24px,4vw,36px);margin:4px 0}h2{font-size:19px;margin:0 0 12px}small,p{color:#526562}p{margin:6px 0 12px}.row{display:flex;flex-wrap:wrap;gap:9px;align-items:center}button,select{border:1px solid #c0cdc9;border-radius:6px;padding:8px 12px;color:inherit;background:white;font:inherit;cursor:pointer;max-width:100%}button:hover,button[aria-pressed=true]{background:#194944;color:white}label{display:flex;align-items:center;gap:10px}#status{margin:20px 0;background:#173c39;color:white;padding:19px 22px;border-radius:10px}#status b{font-size:22px}#status div{color:#d7e5df}.panes{display:grid;grid-template-columns:1fr 1fr;gap:16px}section{background:white;padding:20px;border-radius:10px;border:1px solid #dee2dc;min-width:0}table{width:100%;border-collapse:collapse;text-align:right;font-size:14px}th,td{padding:6px 4px;border-bottom:1px solid #eceee9}th:first-child,td:first-child{text-align:left}th{color:#4e625d}tr.sel{background:#e6f2ee}tr.split{border-top:2px solid #254f48}.pos{color:#007465}.neg{color:#b54628}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:14px 0}.stats span{display:block;color:#4b615d;font-size:13px}.stats b{font-size:20px}.item{background:#f3f6f2;padding:9px;border-radius:6px}svg{width:100%;display:block}#quick{margin:12px 0}footer{font-size:13px;color:#556760;margin-top:14px}@media(max-width:830px){.panes{grid-template-columns:1fr}main{padding:14px 10px}section{padding:13px 10px}td,th{padding:5px 2px;font-size:12px}.stats b{font-size:16px}.item{padding:6px}button,select{font-size:14px;padding:6px}.stats span{font-size:12px}}
+</style>
+<main><header><small>牧原股份　/　R77　·　2015.01 — 2026.12.25</small><h1>低开后，还能多接一手吗？</h1><p>选一个预警日，查看当时的资金余额和价格底线。对照表假设仍然卖出，每次从 10,000 股重新开始。</p></header>
+<div class="row"><label>预警日<select id="pick"></select></label><label>成交情景<select id="scene"></select></label></div>
+<div class="row" id="quick"></div><div id="status" aria-live="polite"></div>
+<div class="panes"><section><h2>01　截至预警日的两组五日资金</h2><div id="metrics" class="stats"></div><div id="plot"></div><p id="desc"></p><table><thead><tr><th>日期</th><th>大单</th><th>特大单</th><th>合计</th><th>累计</th></tr></thead><tbody id="days"></tbody></table><small>单位为万元，显示至整数。虚线及表中横线分隔两组五日。累计值是十日内主动买卖差的逐日加总。</small></section>
+<section><h2>02　从开盘到接回</h2><div class="stats" id="prices"></div><p id="quote"></p><table><thead><tr><th>情景</th><th>卖开</th><th>增一手上限</th><th>模拟股差*</th></tr></thead><tbody id="scenes"></tbody></table><p id="detail"></p><small>* 原规则未拦截时的模拟结果。卖出 5,000 股，买回 5,100 股的静态最高报价已计滑点及费用。实际比较逐日处理权益事件。</small><p id="size"></p><hr style="border:none;border-top:1px solid #cfded6;margin:22px 0">
+<h2>03　主期共 51 次独立机会</h2><table><thead><tr><th>基准成交</th><th>增股</th><th>减股</th><th>平均股差</th></tr></thead><tbody>
+<tr><td>原资金 U</td><td>20</td><td>4</td><td>+50.98</td></tr><tr><td>加持续性 F</td><td>19</td><td>2</td><td>+54.90</td></tr><tr><td>加底价 O</td><td>14</td><td>4</td><td>+19.61</td></tr><tr><td>两项均加 D</td><td>13</td><td>2</td><td>+23.53</td></tr></tbody></table>
+<p>主期截至 2026-06-30。只看开盘保护，在 U 放行的 25 个卖点中又拦下 7 个，其中 6 个原可增股。个案成功掩盖了机会损失。</p></section></div>
+<footer>股数按整手结算。价格为元，97% 触发线按卖出当日口径展示。条件按预警收盘、确认收盘、可成交开盘的顺序判断。低价与回补结果只作事后核对。近期样本已被多轮观察。历史模拟不能保证成交或收益。</footer></main>
+<script>
+const data=/*DATA*/, el=id=>document.getElementById(id), names={base:'正常 2bp',slip7:'滑点 7bp',sell_late:'仅迟卖',buy_late:'仅迟买',T2:'买卖均迟'};
+const fmt=(x,d=2)=>Number(x).toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d}), col=x=>+x<0?'neg':'pos', stat=(a,b)=>'<div class="item"><span>'+a+'</span><b>'+b+'</b></div>';
+for(let d of Object.keys(data))el('pick').add(new Option(d,d));
+for(let [s,name] of Object.entries(names))el('scene').add(new Option(name,s));
+for(let d of ['2017-06-28','2020-03-20','2022-06-01','2025-07-29','2026-07-08','2026-09-10','2026-11-19']){
+ const btn=document.createElement('button');btn.value=d;btn.textContent=d.slice(2).replaceAll('-','.');btn.onclick=()=>view(d,el('scene').value);el('quick').appendChild(btn)}
+function view(d,s){
+ el('pick').value=d;el('scene').value=s;
+ for(let b of el('quick').children)b.setAttribute('aria-pressed',b.value===d);
+ const {f,days,scenes}=data[d],q=scenes[s],action=+q.U?'原资金规则已跳过':+q.F?'持续性条件跳过':+q.reject?'滑点后卖价低于底线，取消卖出':'放行卖出';
+ el('status').innerHTML='<b>'+action+'</b><div>'+d+' 预警　·　'+q.decision+' 确认　·　'+q.sale+' 模拟卖出日　·　原交易 '+(+q.change>0?'+':'')+q.change+' 股</div>';
+ el('metrics').innerHTML=days.length?stat('前五日',fmt(f.prior,0))+stat('后五日',fmt(f.net,0))+stat('十日合计',fmt(f.remaining,0)):'资金窗口不完整';
+ el('desc').textContent=days.length?'前五日净买 '+f.prior_days+' 天，后五日净买 '+f.days+' 天。'+(f.burn===''?'前五日余额非正。':'后五日消耗 '+fmt(f.burn,1)+'%，'+(f.first_empty?'第 '+f.first_empty+' 日首次耗尽。':'期间未耗尽。'))+(f.post_speed===''?'':f.burst+' 为后五日最大净买日，随后 '+f.later+' 天日均净消耗 '+fmt(f.post_speed,1)+'%。'):'此处依原 T 判断。';
+ const w=q.wallet;
+ el('size').textContent=w?'主期 U 连续账户卖出 '+fmt(w.sold,0)+' 股。'+(+w.action?'期间存在权益事件。':'按实际余款，增一手报价上限 '+fmt(w.plus100)+' 元。')+'有 '+w.lot_days+' 个开盘能增股，事后最佳股差 '+fmt(w.best,0)+' 股，实际模拟股差 '+fmt(w.change,0)+' 股。':'';
+ const top=Math.max(1,...days.map(t=>Math.abs(t.balance))),y=t=>76-62*t.balance/top;
+ el('plot').innerHTML=days.length?'<svg viewBox="0 0 450 162" role="img" aria-label="十日累计主动买卖差"><path d="M0 76H450" stroke="#b7c6c1"/><path d="M225 2V150" stroke="#59716d" stroke-dasharray="4 4"/>'+days.map((t,i)=>'<rect x="'+(8+i*45)+'" width="29" y="'+Math.min(y(t),76)+'" height="'+Math.abs(76-y(t))+'" fill="'+(+t.balance>=0?'#127668':'#bd5334')+'"><title>'+t.date+'　'+fmt(t.balance)+'</title></rect><text x="'+(22+i*45)+'" y="158" font-size="11" fill="#445952" text-anchor="middle">'+t.date.slice(5)+'</text>').join('')+'</svg>':'';
+ el('days').innerHTML=days.map((t,i)=>'<tr class="'+(i===5?'split':'')+'"><td>'+t.date.slice(5)+'</td>'+['large','extra','net','balance'].map(k=>'<td class="'+col(t[k])+'">'+fmt(t[k],0)+'</td>').join('')+'</tr>').join('');
+ el('prices').innerHTML=stat('确认日底线',fmt(q.floor))+stat('滑点后卖价',fmt(q.price))+stat('97% 触发线',fmt(q.target,4));
+ el('quote').textContent='开盘 '+fmt(q.opening)+' 元，滑点后'+(+q.margin<0?'低于':'达到或超过')+'底线 '+fmt(Math.abs(q.margin))+' 元。'+(+q.F?'本例资金已拦截，价格只作对照。':'');
+ el('scenes').innerHTML=Object.entries(names).map(([k,name])=>{let v=scenes[k];return '<tr class="'+(k===s?'sel':'')+'"><td>'+name+'</td><td>'+fmt(v.opening)+'</td><td>'+fmt(v.plus100)+'</td><td class="'+col(v.change)+'">'+v.change+'</td></tr>'}).join('');
+ el('detail').textContent='卖后 20 日有 '+q.lot_days+' 个开盘可增一手。'+(+q.action?'期间有权益事件，以逐日结果为准。':'最低合格开盘 '+fmt(q.lowest)+' 元，'+(+q.room>=0?'比上限低或相等，余量 ':'比上限高 ')+fmt(Math.abs(q.room))+' 元。')+'原规则于 '+q.trigger+(q.why==='pull'?' 收盘触发回补':' 等到期限')+'，'+q.cover+' 以开盘 '+fmt(q.cover_price)+' 元模拟买回。';
+}
+for(let id of ['pick','scene'])el(id).onchange=()=>view(el('pick').value,el('scene').value);
+view('2025-07-29','T2');
+</script></html>
