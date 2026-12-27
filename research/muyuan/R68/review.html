@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>牧原股份 · 卖后 20 日回补复盘</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f4ee;color:#173831;font:15px/1.6 system-ui,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1120px;margin:28px auto 72px;padding:0 3.5%}
+header,.row,nav{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center}
+header{border-bottom:1px solid #bdcbc5;padding:8px 0 15px;color:#276556;letter-spacing:1px;font-weight:600;font-size:14px}
+h1{font-size:clamp(25px,3.7vw,39px);line-height:1.3;margin:24px 0 10px;letter-spacing:-.04em}
+h2{font-size:20px;margin:0}
+p,small,footer{color:#526961}p{margin:5px 0 15px}
+section{padding:20px 24px;border:1px solid #d9e0dc;border-radius:14px;background:#fff;margin:20px 0}
+button,select{font:inherit;color:inherit;border:1px solid #bacbc5;background:white;padding:7px 11px;border-radius:7px;cursor:pointer;max-width:100%}
+button[aria-pressed=true]{background:#114d40;color:white;border-color:#114d40}
+button:focus-visible,select:focus-visible{outline:3px solid #e79828}
+nav{justify-content:start;gap:6px}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);margin:19px 0 8px;gap:12px}
+.metrics div{border-left:3px solid #cce0d7;padding-left:12px;color:#546c64;font-size:13px}
+strong{display:block;font-size:25px;color:#183931;font-weight:600}
+#chart{height:235px;position:relative;display:flex;gap:4px;border-bottom:1px solid #c8d3cd;background:linear-gradient(transparent calc(50% - .5px),#91aaa0 calc(50% - .5px),#91aaa0 calc(50% + .5px),transparent calc(50% + .5px))}
+#chart button{padding:0;min-width:0;position:relative;flex:1;background:transparent;border:none;border-radius:3px;font-size:12px}
+#chart button:hover,#chart button.selected{background:#edf0e785}
+#chart button.bought{background:#ede8d7;border-bottom:3px solid #876021}
+#chart span,#chart i{position:absolute;left:0;width:100%;text-align:center}
+#chart i{left:13%;width:74%;border-radius:3px}
+#chart span.num{bottom:5px;color:#495f59}
+#chart span.qty{font-size:11px;font-weight:600}
+#explain{font-size:14px;padding:8px 0;color:#294f43;min-height:38px}
+small{font-size:13px}
+.positive{color:#057456}.negative{color:#ac461f}
+.scroll{overflow:auto;max-height:450px;margin:10px 0}
+table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right;font-size:14px}
+th,td{padding:9px 12px;border-bottom:1px solid #e6ebe7}th{position:sticky;top:0;background:#e8efe9;font-size:13px;color:#39594e;font-weight:550}
+td:first-child,th:first-child{text-align:left}
+tbody tr:hover,.selected{background:#eef7f3}
+td button{padding:0;border:0;border-radius:0;border-bottom:1px dotted #398373;font-size:14px;color:#0b7158;background:transparent}
+a{color:#0b7158}
+@media(max-width:700px){.metrics{grid-template-columns:repeat(2,1fr)}section{padding:15px}#chart{gap:1px}#chart .qty{display:none}#chart span.num{font-size:10px}button{padding:6px 8px}}
+</style>
+<main>
+<header><span>牧原股份　/　R68</span><span>2015.01.05 — 2026.12.25</span></header>
+<h1>卖出以后，还有多少机会多买一手？</h1>
+<p>2026 年 7 月前，51 次独立卖出中有 36 次出现过增股机会，原规则实现 33 次。每笔从一万股开始，卖出五千股。图中包含已见延伸期，单笔结果与连续账户分开计算。</p>
+<section id="panel">
+<div class="row"><nav id="recent"></nav><select id="date" aria-label="选择卖出日"></select></div>
+<div id="numbers" class="metrics"></div>
+<div id="chart" aria-label="各日开盘若一次买回，相对持有多得的股数"></div>
+<div id="explain" aria-live="polite"></div>
+<small>横轴为卖出后第 1 至 20 个可交易日。<span class="positive">绿色为增股</span>，<span class="negative">橙色为减股</span>，浅金色背景标记原规则回补日。每个柱子独立按净卖款测算，不能累加。选中柱子查看日期与实股差。</small>
+</section>
+<section>
+<div class="row"><h2>54 次独立卖出复盘</h2><select id="filter" aria-label="筛选交易"><option value="all">全部确认机会</option><option value="pre">7 月前成熟记录</option><option value="lost">20 日内没有增股机会</option><option value="miss">有机会但原规则未增股</option><option value="better">分次回补改善股数</option><option value="worse">分次回补损失股数</option></select></div>
+<p id="count"></p>
+<div class="scroll"><table><thead><tr><th>卖出日</th><th>预测空间</th><th>事后空间</th><th>可增股天数</th><th>原规则股差</th><th>分次股差</th><th>原回补日</th></tr></thead><tbody id="list"></tbody></table></div>
+<small>预测采用过去已成熟的相似波段中位数，历史误差大于全样本滚动中位数基准。事后空间以卖出开盘到未来最低可买开盘计算。分次方案在卖后连续两个收盘高于卖开且第二日更高时，先用一半卖款买回。</small>
+</section>
+<section>
+<h2>45 万元连续账户 · 2026 年 7 月 1 日起</h2>
+<p>卖出数量和此前滚存余款影响整手门槛。下表为原 T 规则模拟，价格是能够多买一手的最高未滑点开盘报价。</p>
+<div class="scroll"><table><thead><tr><th>卖出日</th><th>卖出股数</th><th>仅本次卖款</th><th>含余款</th><th>含余款可增股天数</th><th>实际模拟股差</th></tr></thead><tbody id="levels"></tbody></table></div>
+<small>11 月 20 日冻结时第三笔尚未回补。延伸至 12 月 25 日，原 T 累计增加 200 股，分次回补 K 增加 100 股。股息与初始余款隔离。</small>
+</section>
+<footer>历史回放，不代表未来收益。<a href="report/waves_extended.csv">全部 136 个上涨波段</a>　<a href="report/accounts.csv">账户表</a>　<a href="report/thresholds.csv">整手门槛</a></footer>
+</main>
+<script src="report/view.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const sign=n=>n===null?'受限':(n>0?'+':'')+n;
+const cls=n=>n>0?'positive':n<0?'negative':'';
+const pct=n=>n===''?'预热':n.toFixed(2)+'%';
+const rows=[...paths].reverse();
+const data=new Map(rows.map(x=>[x.sale,x]));
+function render(sale){
+ const x=data.get(sale);
+ $('date').value=sale;
+ for(const b of $('recent').children)b.setAttribute('aria-pressed',b.value===sale);
+ $('numbers').innerHTML=[['未来最低开盘回落',pct(x.space)],['能多买一手',x.observed_lot_days+' / 20 天'],['原规则回补',x.t_change],['分次回补',x.k_change]].map(([name,v])=>'<div>'+name+'<strong class="'+cls(v)+'">'+(typeof v==='number'?sign(v)+' 股':v)+'</strong></div>').join('');
+ $('chart').replaceChildren();
+ const range=Math.max(100,...x.path.map(y=>Math.abs(y[1])));
+ x.path.forEach(([day,n],i)=>{
+  const b=document.createElement('button'), h=33*Math.abs(n)/range;
+  const top=n>0?50-h:50;
+  b.className=day===x.t_day?'bought':'';
+  b.title=day+'　'+sign(n)+' 股';
+  b.setAttribute('aria-label',b.title);
+  b.innerHTML='<i style="background:'+(n>0?'#13745e':n<0?'#c45b31':'#84958f')+';top:'+top+'%;height:'+(h||1)+'%"></i><span class="qty '+cls(n)+'" style="top:'+(n>=0?top-9:top+h+1)+'%">'+sign(n)+'</span><span class="num">'+(i+1)+'</span>';
+  b.onfocus=b.onclick=b.onmouseenter=()=>{
+    for(const q of $('chart').children)q.classList.toggle('selected',q===b);
+    $('explain').textContent='卖出后第 '+(i+1)+' 日　'+day+'　'+(n===null?'开盘受限':('若一次买回，相对持有 '+sign(n)+' 股'))+(day===x.t_day?'　·　原回补日':'');
+  };
+  $('chart').append(b);
+  if(day===x.t_day)b.onclick();
+ });
+ for(const tr of $('list').children)tr.classList.toggle('selected',tr.dataset.sale===sale);
+}
+function table(){
+ const f=$('filter').value;
+ const selected=rows.filter(x=>f==='all'||f==='pre'&&x.maturity<='2026-06-30'||f==='lost'&&!x.observed_lot_days||f==='miss'&&x.observed_lot_days&&x.t_change<100||f==='better'&&x.k_change>x.t_change||f==='worse'&&x.k_change<x.t_change);
+ $('count').textContent=selected.length+' 次　·　点击卖出日查看每日可买股数';
+ $('list').replaceChildren();
+ for(const x of selected){
+  const tr=document.createElement('tr');
+  tr.dataset.sale=x.sale;
+  tr.classList.toggle('selected',x.sale===$('date').value);
+  tr.innerHTML='<td><button>'+x.sale+'</button></td><td>'+pct(x.estimate)+'</td><td>'+pct(x.space)+'</td><td>'+x.observed_lot_days+'</td><td class="'+cls(x.t_change)+'">'+sign(x.t_change)+'</td><td class="'+cls(x.k_change)+'">'+sign(x.k_change)+'</td><td>'+x.t_day+'</td>';
+  tr.querySelector('button').onclick=()=>{render(x.sale);$('panel').scrollIntoView({block:'start'})};
+  $('list').append(tr);
+ }
+}
+for(const x of rows)$('date').add(new Option('卖出日　'+x.sale,x.sale));
+for(const x of paths.slice(-3)){
+ const b=document.createElement('button');b.value=x.sale;b.textContent=Number(x.sale.slice(5,7))+' 月';b.onclick=()=>render(x.sale);$('recent').append(b);
+}
+for(const z of levels.filter(y=>y.with_carry)){
+ const plain=levels.find(y=>y.sale===z.sale&&!y.with_carry);
+ const tr=document.createElement('tr');
+ tr.innerHTML=[z.sale,z.sold,plain.lot_ceiling.toFixed(2),z.lot_ceiling.toFixed(2),z.lot_days,sign(z.actual_change)].map(v=>'<td>'+v+'</td>').join('');
+ $('levels').append(tr);
+}
+$('date').onchange=()=>render($('date').value);
+$('filter').onchange=table;
+table();render(paths.at(-3).sale);
+</script>
+</html>
