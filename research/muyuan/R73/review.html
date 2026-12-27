@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>R73 · 牧原股份卖飞风险复盘</title>
+<style>
+*{box-sizing:border-box}body{font:15px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums;color:#153c36;background:#f6f6f0;max-width:1010px;margin:auto;padding:24px}
+header{border-top:4px solid #145548;padding-top:15px}h1{font-size:clamp(22px,4vw,34px);margin:4px 0}h2{font-size:18px;margin:0}p{margin:7px 0}
+section{margin:13px 0;padding:16px 22px;background:white;border-radius:12px;border:1px solid #d5e0dc}
+.line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+small,footer,.note{color:#516862;font-size:14px}select{color:inherit;background:white;border:1px solid #a4b8b0;border-radius:7px;font:inherit;padding:5px 10px}
+input{accent-color:#196552}input[type=range]{flex:1;min-width:110px;cursor:pointer}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}.cards div{padding-left:12px;border-left:2px solid #b4d4c7}.cards b{display:block;font-size:22px}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;margin:8px 0}th,td{text-align:right;padding:5px 8px;border-bottom:1px solid #e6ece8}th{background:#f0f5f1;font-weight:500;color:#436159}
+th:first-child,td:first-child{text-align:left}.pos{color:#086b58}.neg{color:#a74720}.highlight{background:#ebf4ef}
+svg{width:100%;height:auto;display:block;margin-top:6px}#fact{padding:10px 15px;background:#f6f1e4}#action{font-weight:650}
+@media(max-width:620px){body{padding:14px 9px}section{padding:13px 11px}.cards{grid-template-columns:1fr 1fr}.cards b{font-size:18px}.cards div{font-size:13px}th,td{padding:4px;font-size:13px}svg{min-width:540px}}
+</style>
+<header><small>牧原股份　/　R73　　 2015.01 — 2026.12.25　历史回放</small>
+<h1>同一笔卖出，不同仓位何时追回？</h1>
+<p>把等待相对次开追回的预计股数差除以应补数量。首次卖出后，差额低至 −2% 时触发追回。实际下单仍按整手核算。</p></header>
+<section>
+<div class="line"><h2>01　首次卖出后的逐日估值</h2><label>45 万元账户　<select id="sale"></select></label></div>
+<div class="scroll"><svg id="chart" viewBox="0 0 850 150" role="img" aria-label="各日预计等待净差与负百分之二的门槛"></svg></div>
+<div class="line"><strong id="day"></strong><input id="age" type="range" min="0" value="4" aria-label="选择估值日"><span id="action"></span></div>
+<div class="cards"><div>收盘缺股比例<b id="gap"></b></div><div>预计次开股差<b id="now"></b></div><div>预计等待股差<b id="wait"></b></div><div>等待减追回<b id="edge"></b></div></div>
+<p class="note" id="info"></p>
+<label><input type="checkbox" id="reveal"> 展开实际买回结果</label>
+<p id="fact" hidden></p>
+</section>
+<section>
+<div class="line"><h2>02　不同本金的实际回放</h2><select id="period" aria-label="选择账户起止日"><option value="extended">2026.07.01 — 12.25</option><option value="main">2015.01.05 — 2026.06.30</option></select></div>
+<div class="scroll"><table><thead><tr><th>初始本金</th><th>R72 回补</th><th>R73 回补</th><th>R72 增减股</th><th>R73 增减股</th><th>R73 增股率</th></tr></thead><tbody id="caps"></tbody></table></div>
+<p class="note" id="caption"></p>
+</section>
+<section>
+<div class="line"><h2>03　第二次卖出后，保护有没有用？</h2><select id="scene" aria-label="选择成交假设"><option value="base">2bp 基准</option><option value="slip7">7bp 滑点</option><option value="T2">双边各迟一天</option></select></div>
+<p class="note">固定 R72 主期再卖账户的当笔卖款。收盘突破原高、预计缺股达到 5% 才发出保护委托。表中仅列触发者，股数相对不再卖计算。</p>
+<div class="scroll"><table><thead><tr><th>再卖日期</th><th>触发日期</th><th>缺股率</th><th>保护回补</th><th>保护股差</th><th>等待股差</th><th>保护减等待</th></tr></thead><tbody id="guards"></tbody></table></div>
+<p id="explain"></p>
+</section>
+<footer>图中只画原规则仍可等待的收盘。首次触发后各日是继续等待的假设路径。负的收盘缺股比例表示有余量。早追与等待都要到后续开盘才成交。历史样本已被多次研究，不能视为独立样本外。</footer>
+<script src="report/view.js"></script>
+<script>
+const el=id=>document.getElementById(id),put=(id,s)=>el(id).textContent=s, sale=el('sale'),age=el('age'),reveal=el('reveal');
+const fmt=(v,d=0)=>v.toLocaleString('zh-CN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const sign=(v,d=0)=>(v>0?'+':'')+fmt(v,d),pct=v=>sign(v,2)+'%';
+const cell=v=>'<td class="'+(v<0?'neg':'pos')+'">'+sign(v)+'</td>';
+for(const d of new Set(data.detail.map(x=>x.sale)))sale.add(new Option(d,d));
+let series=[];
+function draw(){
+ const i=Number(age.value),z=series[i],m=Math.min(-2.5,...series.map(x=>x.unit_edge))-.2,M=Math.max(0,...series.map(x=>x.unit_edge))+.2;
+ const X=j=>70+j*710/(series.length-1),Y=v=>12+(M-v)*110/(M-m);
+ const line=(v,c)=>'<path d="M58 '+Y(v)+' H797" stroke="'+c+'" stroke-dasharray="5 4"/><text x="3" y="'+(Y(v)+5)+'" fill="'+c+'">'+v+'%</text>';
+ el('chart').innerHTML=line(0,'#607f75')+line(-2,'#af491c')+'<path fill="none" stroke="#216b58" stroke-width="2.5" d="M'+series.map((v,j)=>X(j)+' '+Y(v.unit_edge)).join(' L')+'"/>'+series.map((v,j)=>'<circle cx="'+X(j)+'" cy="'+Y(v.unit_edge)+'" fill="'+(v.ratio?'#bd531e':'#196550')+'" stroke="white" stroke-width="1.5" r="'+(j===i?8:4.5)+'"/><text x="'+X(j)+'" y="145" font-size="13" text-anchor="middle" fill="#4b655d">D'+v.D+'</text>').join('');
+ put('day',z.asof+'　D'+z.D);put('action',(z.ratio?'触发次开追回':'继续等回落')+(series.slice(0,i).some(x=>x.ratio)?'（假设尚未追）':''));
+ el('action').className=z.ratio?'neg':'pos';
+ for(let [key,val] of Object.entries({gap:z.gap_pct,now:z.unit_now,wait:z.unit_wait,edge:z.unit_edge}))put(key,pct(val));
+ put('info','应补 '+fmt(z.due)+' 股。逐一去掉一个历史情景，估计净差从 '+pct(z.low)+' 到 '+pct(z.high)+'，'+z.flips+' / '+z.N+' 次改变决定。');
+ el('fact').hidden=!reveal.checked;
+ put('fact',reveal.checked?z.chase_day+' 追回 '+sign(z.actual_now)+' 股，等到 '+z.wait_day+' 为 '+sign(z.actual_wait)+' 股，等待减追回 '+sign(z.real_edge)+' 股。':'');
+}
+function reset(){series=data.detail.filter(x=>x.sale===sale.value);age.max=series.length-1;age.value=Math.min(4,series.length-1);reveal.checked=false;draw()}
+function capital(){
+ const recent=el('period').value==='extended',rows=data.capital.filter(x=>x.window===el('period').value);
+ const dates=z=>recent?z.covers.split(' ').map(v=>v.slice(5)).join(' · '):z.closed+' 笔，提前 '+z.risk+' 笔';
+ el('caps').innerHTML=rows.filter(z=>z.arm==='B').map(b=>{
+ const c=rows.find(x=>x.capital===b.capital&&x.arm==='C');
+ return '<tr class="'+(c.capital===450000?'highlight':'')+'"><td>'+c.capital/10000+' 万元</td><td>'+dates(b)+'</td><td>'+dates(c)+'</td>'+cell(b.delta)+cell(c.delta)+'<td>'+pct(c.gain_pct)+'</td></tr>'}).join('');
+ put('caption','2bp 场景。增减股和增股率都相对同本金持有。'+(recent?'R73 三次回补日均一致，最终增股仍受整手与余款影响。':'R73 四种本金的买卖日期一致，累计增股率仍低于 R72。'));
+}
+function protect(){
+ const z=data.guards.filter(x=>x.scene===el('scene').value),a=z.filter(x=>x.signal);
+ el('guards').innerHTML=a.map(x=>'<tr><td>'+x.sale+'</td><td>'+x.signal+'</td><td>'+pct(x.gap_pct)+'</td><td>'+x.guard+'</td>'+cell(x.guard_delta)+cell(x.wait_delta)+cell(x.gain)+'</tr>').join('');
+ put('explain',z.length+' 笔中触发 '+a.length+' 笔。'+(el('scene').value==='T2'?'2024 年 4 月的延迟成交案例，保护只挽回 300 股。联合策略本身在前一笔仍未买回，未进入此次再卖。':'两笔都从等待增股变成追回减股。'));
+}
+sale.onchange=reset;age.oninput=draw;reveal.onchange=draw;el('period').onchange=capital;el('scene').onchange=protect;reset();capital();protect();
+</script>
+</html>
