@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>牧原股份 · R67 波段复盘</title>
+<style>
+body{margin:0;background:#f6f6f1;color:#173532;font:15px/1.65 system-ui,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1130px;margin:36px auto;padding:0 4% 60px}
+header,.bar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}
+header{color:#16665a;border-bottom:1px solid #b9c9c6;padding-bottom:14px;letter-spacing:1px;font-weight:600}
+h1{font-size:clamp(25px,3.2vw,40px);line-height:1.3;margin:28px 0 12px;letter-spacing:-.04em}
+h2{font-size:20px;margin:0}
+p,small{color:#536864}p{margin:8px 0 19px}small{display:block;font-size:13px}
+section{margin:30px 0}
+select{border:1px solid #b7c6bc;color:inherit;font:inherit;padding:6px 10px;margin:3px;background:white;border-radius:6px;max-width:100%}
+.scroll{overflow:auto;max-height:62vh;margin-top:12px;background:white;border:1px solid #d6e0dc;border-radius:9px}
+table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right;font-size:14px}
+th,td{padding:10px 15px;border-bottom:1px solid #e7ede9}
+th{background:#e4ebe6;color:#365550;font-weight:550;position:sticky;top:0;font-size:13px;z-index:1}
+td:first-child,th:first-child{text-align:left}tr:last-child td{border:0}
+tr:hover,.active{background:#eff8f5}
+.gain{color:#006853;font-weight:650}.loss{color:#a03b19;font-weight:650}
+#count{color:#16665a;font-size:14px}
+#scale{display:flex;gap:2px;align-items:end;height:85px;margin:8px 0 12px}
+#scale button{padding:0;flex:1;border:0;background:#16665a;cursor:pointer}
+#scale button.muted{background:#cbd4cd}
+#scale button:hover,#scale button:focus{background:#ad5914;outline:2px solid #ad5914}
+a{color:#126256}
+</style>
+<main>
+<header><span>牧原股份　/　R67</span><span>2015.01.05 — 2026.12.25</span></header>
+<h1>避开了七月误卖，能否长期多买回股票？</h1>
+<p>均线过滤保留了九月和十一月两次回补。回看此前 12 个独立起点，仅 6 次同时增加实股和净资产。全部为已见历史模拟。</p>
+<section>
+<div class="bar"><h2>账户与持有对照</h2><div>
+<select id="span" aria-label="选择账户区间"></select>
+<select id="scene" aria-label="成交条件"><option value="base">单边 2bp</option><option value="slip7">单边 7bp</option><option value="T2">2bp · 买卖各迟一天</option></select></div></div>
+<div class="scroll"><table><thead><tr><th>策略</th><th>已闭合</th><th>相对持有股数</th><th>相对净值差（元）</th><th>最大回撤</th></tr></thead><tbody id="book"></tbody></table></div>
+<small>每个起点 45 万元，股息及初始零钱隔离。卖出尚未回补时只看盯市净值。11 月 20 日后为已观察延伸。</small>
+</section>
+<section>
+<div class="bar"><h2>136 个上行段</h2>
+<div><select id="year" aria-label="按波段确认年筛选"><option value="">全部确认年</option></select>
+<select id="kind" aria-label="选择预警"><option value="all">全部波段与预警</option><option value="case">2026 年 7 月以来预警</option><option value="no">无预警</option><option value="relay">中继</option><option value="top">局部顶</option><option value="miss">判顶却减股</option><option value="win">中继仍增股</option><option value="blocked">M 拦截的 T 机会</option></select></div></div>
+<p>柱高按波段涨幅的平方根显示，左早右晚。点柱子定位该段。下表独立模拟每次 T 机会，起始一万股，卖半仓，无前笔余款。与上表连续账户分开看。</p>
+<div id="scale"></div>
+<div class="bar"><small>2015　→　2026　·　灰色为筛选外</small><span id="count"></span></div>
+<div class="scroll"><table><thead><tr><th>段号 · 谷底至峰值</th><th>预警日</th><th>均线差</th><th>T 确认</th><th>M 处理</th><th>事后形态</th><th>T 卖出 → 回补</th><th>实股差</th></tr></thead><tbody id="legs"></tbody></table></div>
+<p>均线差为 MA20 / MA60 − 1。M 要求均线差为正且 T 确认。预警后 20 个交易日内先突破原高记中继，先从原高下跌 5% 记局部顶。灰色空项表示没有对应信号或交易。谷底、峰值和形态只用于事后复盘。</p>
+<a href="report/paths_pre.csv">历史 51 次独立机会</a>　<a href="report/cycles.csv">账户逐笔记录</a>　<a href="report/omit.csv">删一重放</a>
+</section>
+</main>
+<script src="report/view.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const signed=(v,d=0)=>'<span class="'+(+v>0?'gain':+v<0?'loss':'')+'">'+Number(v).toLocaleString('zh-CN',{signDisplay:'exceptZero',minimumFractionDigits:d,maximumFractionDigits:d})+'</span>';
+const names={H:'H · 持有',T:'T · 趋势转弱',M:'M · 均线过滤',D:'D · 三日案例对照'};
+const row=(a,attrs='')=>'<tr '+attrs+'>'+a.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+for(const x of report.accounts.filter(x=>x.arm==='H'&&x.scene==='base').reverse()){
+  $('span').add(new Option(x.start+' 至 '+x.end,x.start+x.end));
+}
+function account(){
+  $('book').innerHTML=report.accounts.filter(x=>x.start+x.end===$('span').value&&x.scene===$('scene').value)
+  .map(x=>row([names[x.arm],x.closed,x.open_gap==='1'?'待回补':signed(x.delta),signed(x.excess,2),Number(x.dd).toFixed(2)+'%'],x.arm==='M'?'class="active"':'')).join('');
+}
+const labels={top:'局部顶',relay:'中继',timeout:'未决'};
+const states={noG:'G 未过',recovered:'恢复原高',timeout:'未确认'};
+const waves=report.waves, max=Math.max(...waves.map(w=>+w.rise_pct));
+for(const yr of new Set(waves.map(x=>x.confirmed.slice(0,4)))) $('year').add(new Option(yr,yr));
+function ledger(){
+  let html='',count=0,n=0;
+  const kind=$('kind').value;
+  $('scale').replaceChildren();
+  for(const w of waves){
+    let es=report.events.filter(x=>x.wave===w.wave);
+    if(!es.length)es=[null];
+    es=es.filter(x=>w.confirmed.startsWith($('year').value)&&(kind==='all'||(kind==='no'&&!x)||x&&(
+      x.label===kind||kind==='case'&&x.alert>='2026-07-01'||kind==='miss'&&x.label==='top'&&+x.change<0||
+      kind==='win'&&x.label==='relay'&&+x.change>0||kind==='blocked'&&x.T&&x.M==='0')));
+    const btn=document.createElement('button');
+    btn.title='#'+w.wave+' · '+w.trough+' → '+w.peak_asof+' · +'+w.rise_pct+'%';
+    btn.setAttribute('aria-label',btn.title);
+    btn.style.height=(100*Math.sqrt(+w.rise_pct/max))+'%';
+    if(!es.length)btn.className='muted';
+    btn.onclick=()=>{
+      if(!es.length){$('kind').value='all';$('year').value='';ledger()}
+      const tr=$('w'+w.wave);
+      tr.scrollIntoView({block:'center'});
+      document.querySelectorAll('#legs tr').forEach(el=>el.classList.toggle('active',el.dataset.wave===w.wave));
+    };
+    $('scale').append(btn);
+    if(!es.length)continue;
+    count++;
+    es.forEach((x,i)=>{
+      if(x)n++;
+      const title='#'+w.wave+'<small>'+w.trough+' → '+w.peak_asof+'</small>';
+      const cells=x?[title,x.alert,x.spread_pct===''?'—':Number(x.spread_pct).toFixed(2)+'%',x.T||states[x.state]||'—',
+        x.T?(x.M==='1'?'放行':'拦截'):'—',labels[x.label]+'<small>'+x.matured+'</small>',
+        x.sale?x.sale+' → '+x.cover:'—',x.change===''?'—':signed(x.change)]:[title,'无预警','—','—','—','—','—','—'];
+      html=row(cells,'data-wave="'+w.wave+'" '+(i===0?'id="w'+w.wave+'"':''))+html;
+    });
+  }
+  $('count').textContent=count+' 个波段 · '+n+' 次预警';
+  $('legs').innerHTML=html||row(['该筛选下没有波段']);
+  $('legs').closest('.scroll').scrollTop=0;
+}
+$('scene').onchange=$('span').onchange=account;
+$('kind').onchange=$('year').onchange=ledger;
+account();ledger();
+</script>
+</html>

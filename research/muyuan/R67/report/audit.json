@@ -1,0 +1,156 @@
+{
+  "early_rows": 1657,
+  "calendar_through_freeze": 2887,
+  "suspensions": [
+    "2015-04-07",
+    "2015-04-08",
+    "2015-04-09",
+    "2015-04-10",
+    "2015-04-13",
+    "2015-04-14",
+    "2015-04-15",
+    "2015-04-16",
+    "2015-04-17",
+    "2015-04-20",
+    "2015-04-21",
+    "2015-04-22",
+    "2015-04-23",
+    "2015-04-24",
+    "2015-04-27",
+    "2016-03-25",
+    "2016-03-28",
+    "2016-03-29",
+    "2016-03-30",
+    "2016-03-31",
+    "2016-04-01",
+    "2016-04-05",
+    "2016-04-06",
+    "2016-04-07",
+    "2016-04-08"
+  ],
+  "early_actions": [
+    "2015-06-10",
+    "2016-07-08",
+    "2017-07-11",
+    "2018-07-03",
+    "2019-07-04",
+    "2020-06-04",
+    "2021-06-03"
+  ],
+  "later": {
+    "rows": 1230,
+    "start": "2021-12-01",
+    "end": "2026-12-25",
+    "extended": 25,
+    "july": 122,
+    "actions": [
+      "2022-06-09",
+      "2023-07-13",
+      "2024-12-30",
+      "2025-06-26",
+      "2025-10-16",
+      "2026-05-27"
+    ],
+    "szse": 201,
+    "sina": 1023,
+    "max_amount_gap_yuan": 352.0,
+    "hashes": {
+      "sohu2021": "107fa955c9aa3eca163ef7de8e2fb89e9f3448a8bdfad788dcb52a0269deb93e",
+      "sohu2022": "662a8c0c845a0c2b4346029006f402f3938b286c30833884a4557fca1bfb1ceb",
+      "sohu2023": "103581168338cf7f67b0a0d9cd6fef9ceceb161eb7dad0532730e35ecf9520b9",
+      "sohu2024": "4e8cef96596977f0012679ca0e868d2854008997cd59f16fe5da7de415424734",
+      "sohu2025": "34d53dd7116d670a3705d2b0cddec2a8fbbec2faa41f25a0a75e643c0ff017cd",
+      "sohu2026": "de6cf621fad507eb49db32aad52de8acdaf8ef435b0bbd01e13cac5fb2bd1400",
+      "qq23": "da64fcbf06597bbd9daa3cc4351bcb25a2ecca0c55ab60ab5d4d05c8c7fc7826",
+      "qq": "d8a8ffd57d8b51874950ce343dff5f2459322a49b32ae9e1782062184d6aec42",
+      "sina": "64a41002bf50efa64d7825afb086b6bea3a2744ad0a6b5880b7e5925ccb01704",
+      "szse": "0cbee6759aba57902ec7fe421367d233b3c1a384f19eb310faa447c83683a199",
+      "provider/daily.json": "5ab5679a1095daa3448d56ef53093dadcb11a0b21c377941214d47d8be3eb067",
+      "provider/factor.json": "5a540603992d07481c454d20e512cc0f752be4309a0c417a752fc7281edbc0f2",
+      "provider/limit.json": "ea7bebcc7260e831dd236a03e4c74a54b048282f19be17a7ce4dd7b7bdccfc47",
+      "provider/dividend.json": "26a273987c9504e58bea1101664d3b4efa11dee52c8abc0c20973f2771750b8c",
+      "provider/calendar.json": "1eaacc0365fbbe14f7e0e0f9d6e9e8b891fccba6355469227b8d5906d5cf654b"
+    }
+  },
+  "hashes": {
+    "data/verified/legacy_002714.csv": "c154a335de84a16789fcfdf87e2a61baf1b97de131a51371642aee2d4a981cae",
+    "data/calendar.csv": "d6e8ce1ffd88a6b9a9c1f40ee81dd97cd0d4fbfa874d6ce3f15a5fe4d3e7ad06",
+    "data/actions.csv": "0d34a11921346e0867b3c8927301e9a80b9a6287883eca726a20d6f3a0a69278",
+    "policy.json": "3dc3639a1b498c2e1620a9d5eecb18da477357293005f75826dcdd8bd717f55a",
+    "daily.json": "4ddb725afc4799c6496233e236d11c19ba1a639f6a16ba57b3eee3c936ac6c52",
+    "limit.json": "60af7ed238f630eb4a4ce650b0bea03856af4b4d0b89c5ccedd41ab4b6c84c18",
+    "factor.json": "f68f578658491f9d3f5c3144a61b1513bd9ef9b00d3ce3400a5f00875448f812"
+  },
+  "archive": {
+    "original": 131,
+    "original_G": 49,
+    "rebuilt": 131,
+    "rebuilt_G": 49,
+    "differences": []
+  },
+  "prefix_accounts": 84,
+  "queries": {
+    "factor": {
+      "api": "adj_factor",
+      "params": {
+        "ts_code": "002714.SZ",
+        "start_date": "20140128",
+        "end_date": "20211201"
+      },
+      "fields": "ts_code,trade_date,adj_factor",
+      "received": "2026-12-27T06:07:44.639429+00:00"
+    },
+    "daily": {
+      "api": "daily",
+      "params": {
+        "ts_code": "002714.SZ",
+        "start_date": "20150105",
+        "end_date": "20211130"
+      },
+      "fields": "ts_code,trade_date,open,high,low,close,pre_close,vol,amount",
+      "received": "2026-12-27T06:10:02.338864+00:00"
+    },
+    "limit": {
+      "api": "stk_limit",
+      "params": {
+        "ts_code": "002714.SZ",
+        "start_date": "20150105",
+        "end_date": "20211130"
+      },
+      "fields": "ts_code,trade_date,up_limit,down_limit",
+      "received": "2026-12-27T06:10:19.648434+00:00"
+    }
+  },
+  "trading_rows": 2887,
+  "start": "2015-01-05",
+  "end": "2026-12-25",
+  "prefix": [
+    {
+      "end": "2026-06-30",
+      "days": 2765,
+      "waves": 133,
+      "complete": 132,
+      "no_R": 23,
+      "signals": 151
+    },
+    {
+      "end": "2026-11-20",
+      "days": 2862,
+      "waves": 135,
+      "complete": 134,
+      "no_R": 23,
+      "signals": 157
+    },
+    {
+      "end": "2026-12-25",
+      "days": 2887,
+      "waves": 136,
+      "complete": 136,
+      "no_R": 23,
+      "signals": 158
+    }
+  ],
+  "protocol": "fb49e3db895f08150cbf10c22edaaaf4c0ec4fb0c2fe879f52fb3275233b5038",
+  "R66_accounts": 24,
+  "R66_legs": 80
+}
