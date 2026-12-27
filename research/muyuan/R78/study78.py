@@ -65,7 +65,19 @@ def opening(x, slip, missing, wallet, first):
     return e.can_buy(p, wallet, x["date"]), "lock"
 
 
-def replay(h, a, b, arm, scene, *, capital=base.CAP, omit=None, seed=None, trace=False):
+def replay(
+    h,
+    a,
+    b,
+    arm,
+    scene,
+    *,
+    capital=base.CAP,
+    omit=None,
+    seed=None,
+    trace=False,
+    through=None,
+):
     """With seed, start immediately before a fixed sale, then hold after cover."""
     slip, sell_lag, buy_lag = timing(scene)
     sale_key = "late_U" if arm in ("late_U", "late_S") else "U"
@@ -160,6 +172,9 @@ def replay(h, a, b, arm, scene, *, capital=base.CAP, omit=None, seed=None, trace
                     wallet=wallet / 100,
                     even=even / 100,
                     plus=plus / 100,
+                    split_limit=tranche_limit(missing, wallet, day, slip)
+                    if not leg["partial"]
+                    else "",
                     opening=x["open"],
                     arrival="",
                     result="",
@@ -237,7 +252,11 @@ def replay(h, a, b, arm, scene, *, capital=base.CAP, omit=None, seed=None, trace
                 if pull or i - s >= 19:
                     request = "pull" if pull else "expiry"
                     pending = (i + 1 + buy_lag, False, o, i, request)
-                elif i > s and permission(rule, up, net is not None and net > 0):
+                elif (
+                    i > s
+                    and (through is None or leg["origin"] <= through)
+                    and permission(rule, up, net is not None and net > 0)
+                ):
                     signals[i + 1 + buy_lag] = i
                     request = "conditional"
                     leg["requests"] += 1
@@ -450,7 +469,11 @@ def accounts(h, subs, tables, events, audit):
                     continue
                 ident = (window, start, end, scenario, arm)
                 keys = dict(zip(KEY, ident))
-                trace = (recent or window == "main") and arm == "S"
+                trace = (
+                    recent
+                    or window == "main"
+                    or (window == "year" and start.startswith("2025"))
+                ) and arm == "S"
                 z, orders, path, detail = replay(h, a, b, arm, scenario, trace=trace)
                 row = dict(**keys, **base.relative(z, hold))
                 tables["accounts"].append(row)
@@ -630,7 +653,104 @@ def prepare(older, d, folder, audit):
         assert sub.rows == h.rows[: j + 1] and sub.sig == {
             i: v for i, v in h.sig.items() if i <= j
         }
-    return h, subs, events
+    return h, subs, events, [z for z in data if z["origin"] >= base.JUL]
+
+
+def tranche_limit(missing, wallet, day, slip):
+    n = missing // 200 * 100
+    goal = lot(missing) + 100
+    if not n:
+        return ""
+    lo, hi = 0, wallet // goal + 1
+    while lo + 1 < hi:
+        mid = (lo + hi) // 2
+        p = e.rounded(mid * (1 + slip / 10000))
+        if cost(p, n, day) + cost(p, goal - n, day) <= wallet:
+            lo = mid
+        else:
+            hi = mid
+    return lo / 100
+
+
+def diagnostic(h, tables):
+    b = h.idx[base.CUT]
+    for scene in last.SCENES:
+        u, orders, *_ = replay(h, 0, b, "U", scene)
+        end = u
+        for t in orders:
+            day = t["origin"]
+            rec, legs, path, _ = replay(h, 0, b, "S", scene, through=day)
+            assert [x["origin"] for x in legs] == [x["origin"] for x in orders]
+            tables["switch"].append(
+                dict(
+                    scene=scene,
+                    origin=day,
+                    shares=rec["shares"],
+                    increment=rec["shares"] - end["shares"],
+                    net=round(rec["nav"] - end["nav"], 2),
+                    total=rec["shares"] - u["shares"],
+                )
+            )
+            end = rec
+        s, _, curve, _ = replay(h, 0, b, "S", scene)
+        assert path == curve and rec == s
+    for t in tables["fixed_trace"]:
+        if t["scene"] != "T2" or t["result"] not in ("half", "lock"):
+            continue
+        i = h.idx[t["date"]] - 1
+        x = h.rows[i]
+        assert h.idx[t["arrival"]] == i - 1
+        tables["between"].append(
+            dict(
+                origin=t["origin"],
+                arrival=t["arrival"],
+                interim=x["date"],
+                up=int(x["px"] > h.rows[i - 1]["px"]),
+                net=float(x["net"]),
+                date=t["date"],
+                result=t["result"],
+                bought=t["bought"],
+            )
+        )
+    for phase, end in [("pre", base.CUT), ("freeze", r.FREEZE), ("extended", r.END)]:
+        legs = [
+            x
+            for x in tables["cycles"]
+            if x["window"] == ("main" if phase == "pre" else phase)
+            and x["start"] == h.dates[0]
+            and x["scene"] == "base"
+            and x["arm"] == "S"
+        ]
+        alert_list = past_table("alerts_" + phase)
+        for w in past_table("waves_" + phase):
+            # Use the recorded wave id even if the textual alert list changes.
+            alerts = {z["origin"] for z in alert_list if z["wave"] == w["wave"]}
+            selected = [x for x in legs if x["origin"] in alerts]
+            tables["waves"].append(
+                dict(
+                    asof=end,
+                    **{
+                        k: w[k]
+                        for k in (
+                            "wave",
+                            "trough",
+                            "confirmed",
+                            "peak_asof",
+                            "turned",
+                            "R",
+                            "G",
+                            "T",
+                            "mature",
+                            "U_skip",
+                        )
+                    },
+                    origins=" ".join(sorted(alerts)),
+                    sold=len(selected),
+                    half=sum(bool(t["partial"]) for t in selected),
+                    closed=sum(bool(t["cover"]) for t in selected),
+                    change=" ".join(str(t["change"]) for t in selected),
+                )
+            )
 
 
 def run(older, d, folder, out):
@@ -642,13 +762,21 @@ def run(older, d, folder, out):
         prefix=0,
     )
     out.mkdir(parents=True, exist_ok=True)
-    h, subs, events = prepare(older, d, folder, audit)
+    h, subs, events, recent = prepare(older, d, folder, audit)
     tables = defaultdict(list)
     for (_, scene), z in events.items():
         if z["mature"]:
             fixed(subs[h.idx[base.CUT]], z, scene, 10000, 0, "reset", tables)
     accounts(h, subs, tables, events, audit)
     analyse(tables)
+    diagnostic(h, tables)
+    # Separate, already-observed cases. Never merge with the pre-July estimand.
+    fresh = defaultdict(list)
+    for z in recent:
+        if z["mature"]:
+            fixed(h, z, z["scene"], 10000, 0, "reset", fresh)
+    tables["recent_fixed"] = fresh["fixed"]
+    audit["diagnostic"] = r.sha(HERE / "diagnostic.md")
     for name, items in tables.items():
         emit(out, name, items)
         audit[name] = len(items)

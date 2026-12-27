@@ -1,0 +1,65 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>牧原 · 动态回补与增股价</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f5f7;color:#16334a;font:15px/1.65 system-ui,sans-serif;margin:0;font-variant-numeric:tabular-nums}main{max-width:1120px;margin:auto;padding:26px 20px}h1,h2,p{margin:0 0 9px}h1{font-size:clamp(25px,4vw,36px);line-height:1.35}h2{font-size:19px}p,small{color:#516579}header{border-top:5px solid #184466;padding-top:15px}.bar{display:flex;gap:8px 14px;align-items:center;flex-wrap:wrap;margin:12px 0}label{display:grid;font-size:13px;gap:4px}button,input,select{font:inherit;font-size:15px;border:1px solid #becbd3;border-radius:6px;background:white;color:inherit;padding:8px 12px;max-width:100%}button,select{cursor:pointer}button:hover,button[aria-pressed=true]{background:#153951;color:white}input{width:160px}section{border:1px solid #dee6ec;padding:18px;border-radius:12px;background:white;margin-top:14px}.num{display:flex;flex-wrap:wrap;gap:10px}.num div{flex:1;background:#e9f1f5;border-radius:8px;padding:10px 14px;min-width:120px}.num b{display:block;font-size:21px}.num span{font-size:13px}#outcome{background:#123751;color:white;padding:15px 20px;border-radius:9px}#outcome b{color:#9de6db;font-size:21px}#chart{width:100%;display:block}table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:14px}td,th{padding:6px;border-bottom:1px solid #e4eaef}th{color:#4e6677}th:first-child,td:first-child{text-align:left}tbody tr{cursor:pointer}tbody tr:hover,.chosen{background:#e2f7f1}.neg{color:#ab512e}.pos{color:#067161}.scroll{overflow:auto;max-height:355px}thead{position:sticky;top:0;background:#fff}.legend{display:flex;flex-wrap:wrap;gap:15px;font-size:13px}.legend b{border-bottom:3px solid;padding:0 2px}.tip{padding:11px 0;color:#184466}footer{margin-top:13px;font-size:13px}#hint{margin-top:9px}@media(max-width:650px){main{padding:12px 9px}section{padding:12px 9px}input{width:132px}.num b{font-size:18px}.num div{padding:7px 9px;min-width:105px}button,select{font-size:14px;padding:7px}td,th{font-size:12px}.bar{gap:8px}label{max-width:100%}}
+</style>
+<main><header><small>牧原股份　/　R78　·　2015.01 — 2026.12.25</small><h1>卖出后，多少钱能多接一手？</h1><p>切换账户与成交时间，查看每日可买价格。点选表中任意一天，把当天开盘前的余额和应补数量带入计算器。</p></header>
+<div class="bar" id="quick"></div>
+<div class="bar"><label>账户口径<select id="book"></select></label><label>预警日<select id="day"></select></label><label>成交情景<select id="scene"></select></label></div>
+<div id="outcome"></div>
+<section><h2>01　开盘与两条回补上限</h2><div class="legend"><b style="color:#1b456a">开盘报价</b><b style="color:#9c6b25">保股价</b><b style="color:#068270">增一手价</b><span>● 买入日</span></div>
+<svg id="chart" role="img" aria-label="开盘和可支付价格逐日比较"></svg><div class="scroll"><table><thead><tr><th>日期</th><th>应补股数</th><th>开盘</th><th>保股价</th><th>增一手价</th><th>开盘操作</th><th>收盘资金差</th><th>收盘发单</th></tr></thead><tbody id="timeline"></tbody></table></div>
+<div id="explain" class="tip"></div><small>股数及上限按 S 的分批路径计算，金额为元，收盘资金差为大单与特大单合计，单位为万元。卖出日按成交后的余额显示。空白资金表示该收盘无需新判断。橙色和绿色线接近时，按表中精确到分的数值判断。</small></section>
+<section><h2>02　回补价格计算器</h2><div class="bar"><label>尚需补回（股）<input type="number" min="1" step="1" id="missing"></label><label>可用余额（元）<input type="number" min="0" step=".01" id="cash"></label><label>买入滑点<select id="slip"><option value="2">2 bp</option><option value="7">7 bp</option></select></label><label>假设开盘（元）<input type="number" min=".01" step=".01" id="quote"></label><button id="reset">恢复当日值</button></div>
+<div class="num" id="metrics" aria-live="polite"></div><p id="hint"></p><small>按 100 股一手、佣金 0.025% 且最低 5 元、买入价按滑点取整到分试算。增一手指比应补量至少多 100 股。分批上限假设两次同价并分别扣费。工具不处理未来权益、盘口及涨跌停，不改变历史模拟。</small></section>
+<footer>主期固定卖款按 U 每笔重置。连续账户从各自本金独立运行，持仓可能不同。2026 年 7 月被卖前规则过滤，近期仅有 9、11 月两笔。历史回放不保证实际成交。</footer></main>
+<script>
+const data=/*DATA*/, keys=Object.keys(data), el=id=>document.getElementById(id), books={wallet:'主期 · 固定 U 卖款',main:'主期 · 连续账户',year:'2025 年重启',extended:'2026 年 7 月起'}, scenes={base:'正常 2bp',slip7:'滑点 7bp',T2:'买卖各迟一天',sell_late:'只迟卖',buy_late:'只迟买'};
+const fmt=(x,n=2)=>Number(x).toLocaleString('zh-CN',{minimumFractionDigits:n,maximumFractionDigits:n}),sign=x=>(+x>0?'+':'')+fmt(x,0);
+let current,chosen;
+const options=(id,items,target)=>{let t=el(id);t.replaceChildren();for(let [k,v] of Object.entries(items))t.add(new Option(v,k));if(target in items)t.value=target};
+options('book',books,'wallet');
+function go(b,d,s){
+ el('book').value=b;
+ let dates=keys.filter(k=>k.startsWith(b+'/')).map(k=>k.split('/')[1]);
+ options('day',Object.fromEntries(dates.map(k=>[k,k])),d);
+ let start=b+'/'+el('day').value+'/';
+ options('scene',Object.fromEntries(Object.entries(scenes).filter(([k])=>data[start+k])),s);
+ let k=start+el('scene').value;current=data[k];let {U,S,rows}=current;
+ for(let btn of el('quick').children)btn.setAttribute('aria-pressed',btn.value===k);
+ el('outcome').innerHTML='原等待 U　<b>'+sign(U)+'</b> 股　　动态分批 S　<b>'+sign(S)+'</b> 股　　相差　<b>'+sign(S-U)+'</b> 股';
+ const result={half:'先接一半',lock:'提前全补',pull:'回落接回',expiry:'到期接回',over_limit:'超过上限',split_cost:'拆单不足',blocked:'不可买'},req={conditional:'条件单',pull:'回落全补',expiry:'到期全补'};
+ el('timeline').innerHTML=rows.map((r,i)=>'<tr><td><button>'+r.date.slice(5)+'</button></td><td>'+fmt(r.missing,0)+'</td><td>'+fmt(r.opening)+'</td><td>'+fmt(r.even)+'</td><td>'+fmt(r.plus)+'</td><td>'+(i===0?'卖出':result[r.result]||'—')+(+r.bought?' '+fmt(r.bought,0):'')+'</td><td class="'+(+r.net>0?'pos':'neg')+'">'+(r.net===''?'—':fmt(r.net,0))+'</td><td>'+(req[r.request]||'—')+'</td></tr>').join('');
+ [...el('timeline').children].forEach((tr,i)=>tr.onclick=()=>select(i));el('timeline').closest('.scroll').scrollTop=0;select(0);
+}
+function draw(){
+ let a=current.rows, w=Math.max(280,el('chart').clientWidth),h=204;
+ let v=a.flatMap(r=>[+r.opening,+r.plus,+r.even]),lo=Math.min(...v),hi=Math.max(...v),x=i=>53+i*(w-87)/(a.length-1),y=z=>164-139*(z-lo)/(hi-lo||1);
+ let svg='';for(let j=0;j<4;j++){let p=lo+(hi-lo)*j/3;svg+='<path d="M49 '+y(p)+'H'+w+'" stroke="#e2e9ef"/><text x="0" y="'+(y(p)+4)+'" fill="#5a7082" font-size="12">'+fmt(p)+'</text>'}
+ svg+='<path d="M'+x(chosen)+' 13V170" stroke="#7292a6" stroke-dasharray="4 4"/>';
+ for(let [key,color] of [['even','#9c6b25'],['plus','#068270'],['opening','#1b456a']]){
+ svg+='<polyline fill="none" stroke="'+color+'" stroke-width="2.4" points="'+a.map((r,i)=>x(i)+','+y(+r[key])).join(' ')+'"/>'}
+ a.forEach((r,i)=>{if(i===0||i===a.length-1||i%Math.ceil(a.length/Math.max(2,w/90))===0&&x(a.length-1)-x(i)>44)svg+='<text x="'+x(i)+'" y="190" text-anchor="middle" font-size="12" fill="#516579">'+r.date.slice(5)+'</text>';svg+='<circle cx="'+x(i)+'" cy="'+y(+r.opening)+'" r="'+(+r.bought?6:3)+'" fill="'+(+r.bought?'#068270':'#1b456a')+'"/>'});
+ el('chart').setAttribute('viewBox','0 0 '+w+' '+h);el('chart').innerHTML=svg;
+}
+function select(i){
+ chosen=i;let r=current.rows[i];[...el('timeline').children].forEach((tr,j)=>tr.classList.toggle('chosen',i===j));
+ el('missing').value=r.missing;el('cash').value=r.wallet;el('quote').value=r.opening;el('slip').value=el('scene').value==='slip7'?'7':'2';
+ el('explain').textContent=r.date+' 可用 '+fmt(r.wallet)+' 元。'+(r.arrival?'执行 '+r.arrival+' 收盘发出的指令。':'')+(+r.bought?'买入 '+fmt(r.bought,0)+' 股，剩余 '+fmt(r.after_wallet)+' 元。':'');draw();calc();
+}
+function calc(){
+ let m=+el('missing').value,c=Math.round(+el('cash').value*100),q=Math.round(+el('quote').value*100),bp=+el('slip').value;
+ if(!Number.isInteger(m)||m<1||m>1e8||c<500||c>1e12||q<1||q>1e7){el('metrics').textContent='请检查股数、余额和报价';el('hint').textContent='';return}
+ let target=Math.ceil(m/100)*100,half=Math.floor(m/200)*100;
+ const cost=(p,n)=>{let g=Math.round(p*(1+bp/10000))*n;return g+Math.max(500,Math.round(g/4000))};
+ function limit(ns){let l=0,h=Math.floor(c/target)+1;while(h-l>1){let mid=Math.floor((l+h)/2);if(ns.reduce((s,n)=>s+cost(mid,n),0)<=c)l=mid;else h=mid}return l/100}
+ let n=Math.floor(c/Math.round(q*(1+bp/10000))/100)*100;while(n>0&&cost(q,n)>c)n-=100;
+ const metric=(s,v)=>'<div><span>'+s+'</span><b>'+v+'</b></div>';
+ el('metrics').innerHTML=metric('保股价',fmt(limit([target])))+metric('增一手价',fmt(limit([target+100])))+metric('分两笔同价上限',half?fmt(limit([half,target+100-half])):'无法拆分')+metric('一次买足的股差',sign(n-m));
+ el('hint').textContent='假设开盘 '+fmt(q/100)+' 元，可买 '+fmt(n,0)+' 股。'+(n>=m+100?'金额足够增一手，仍需观察信号。':n>=m?'能够保股，尚不足增加一手。':'余额不足以补齐原仓。');
+}
+for(let [name,key] of [['2025 延迟成交','wallet/2025-07-29/T2'],['同年小仓','year/2025-07-29/T2'],['2015 深跌','wallet/2015-08-11/T2'],['2020 反弹','wallet/2020-08-07/T2'],['2026 九月','extended/2026-09-10/base'],['2026 十一月','extended/2026-11-19/base']]){
+ let btn=document.createElement('button');btn.value=key;btn.textContent=name;btn.onclick=()=>go(...key.split('/'));el('quick').append(btn)}
+for(let id of ['book','day','scene'])el(id).onchange=()=>go(el('book').value,el('day').value,el('scene').value);
+for(let id of ['cash','missing','quote','slip'])el(id).oninput=calc;
+el('reset').onclick=()=>select(chosen);window.onresize=draw;go('wallet','2025-07-29','T2');
+</script></html>
