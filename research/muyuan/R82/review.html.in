@@ -1,0 +1,41 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>牧原 · R82 预警复盘</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f7;color:#152c48;font:16px/1.6 system-ui}main{margin:auto;max-width:1030px;padding:32px 16px}h1{font-size:clamp(24px,4vw,36px);margin:12px 0}h2{font-size:21px;margin:4px 0 12px}header{border-top:4px solid #21476a;padding-top:14px}section{margin:18px 0;padding:20px;background:white;border-radius:12px}label{display:inline-block;font-size:14px;margin:4px 8px 6px 0}select{display:block;background:white;color:inherit;font:inherit;border:1px solid #b4c5d6;border-radius:6px;padding:7px}p,small{color:#506479}strong{color:#994220}#chart{display:grid;grid-template-columns:74px 1fr;gap:16px 8px;align-items:center;margin:20px 0}.track{font-size:13px;background:#f1f5f9;position:relative;margin:4px 0;line-height:26px;text-align:right;padding-right:6px}.bar{position:absolute;left:0;height:100%;background:#bed4f0}.text{position:relative;font-weight:600}.z{background:#95debf}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}td,th{padding:8px;border-bottom:1px solid #eef0f3}td:first-child,th:first-child{text-align:left}th{font-size:14px}tr.focus{background:#edfbf5}.sel{color:#1d6745;font-weight:bold}summary{cursor:pointer}
+</style><main><header>牧原股份　/　R82　/　固定误报预算<h1>警报提前了几天，股价已经跌了多少？</h1><strong>20 项检验均未通过</strong>　历史诊断 · 新增自然 OOS 为 0</header>
+<section>
+<label>阶段<select id="phase"><option value="eval">2023 至 2026 上半年</option><option value="dev">2020 至 2022</option></select></label>
+<label>同行口径<select id="layer"><option value="FIXED_ONLY">原固定组</option><option value="REVISED_PROXY">回填行业代理</option></select></label>
+<label>股票<select id="group"><option value="pool">主池 20 股</option><option value="MY">独立牧原</option><option value="peers">养殖同行 5 股</option></select></label>
+<label>事件<select id="event"><option value="slow">缓慢下跌</option><option value="fast">快速破位</option><option value="any">合并预警</option></select></label>
+<label>误报预算<select id="budget"><option>8</option><option>4</option><option>12</option></select></label>
+<h2 id="heading"></h2>
+<span style="color:#305b92">■ B 基准</span>　<span class="sel">■ Z 脆弱性与高位积累</span>
+<div id="chart"></div><p id="note"></p>
+<div class="scroll"><table id="alerts"></table></div>
+<small>可评首发前 1 至 10 个交易日内，警报至少提前指定天数。高位指 20 日上涨且处于 60 日高点 5% 以内。等误报按每股较少误报数事后截断。</small>
+</section>
+<section><h2>牧原 · 合并预警的减仓代价</h2>
+<p>与上方共用阶段。固定组、预算 8、初始 45 万元。单位为元。</p>
+<label>成交情景<select id="scene"><option value="base">正常 2bp</option><option value="slip7">7bp</option><option value="T2">双延迟</option><option value="sell_late">卖出晚一天</option><option value="buy_late">买回晚一天</option></select></label>
+<div class="scroll"><table id="cash"></table></div><small>相对持有净差 = 下跌日少亏 − 上涨日踏空 + 平盘及首日 − 增量摩擦。负踏空表示多赚。</small>
+<details><summary>查看牧原合并首发与提前天数</summary><div class="scroll"><table id="ep"></table></div></details></section>
+<small>协议 388f616 · DRAFT_NOT_LOCKED · 缺少完整首版时钟，不能用于实盘</small></main>
+<script>
+const d=/*DATA*/,el=k=>document.getElementById(k),pick=k=>el(k).value;
+const fmt=x=>Number(x).toLocaleString('zh-CN',{maximumFractionDigits:2});
+const name={A:'A 脆弱性',H:'H 高位',B:'B 基准',Z:'Z 联合',P:'P 产业',delay:'迟一日',lateP:'产业迟五日',fake:'滞后37日',U:'旧 U',D:'旧 D',L:'旧 L'};
+const tab=(id,head,rows)=>el(id).innerHTML='<thead><tr>'+head.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr class="'+(r[0]===name.Z?'focus':'')+'">'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody>';
+function render(){
+ const rows=d.scores.filter(r=>['phase','layer','group','event','budget'].every(k=>r[k]===pick(k)));
+ const b=rows.find(x=>x.arm==='B'),z=rows.find(x=>x.arm==='Z');
+ el('heading').textContent=z.events+' 次可评首发 · 共 '+z.all_events+' 次首发';
+ el('chart').innerHTML=[1,3,5,10].map(h=>'<div>≥ '+h+' 日</div><div>'+[b,z].map(x=>{
+ const n=+x['at'+h],v=100*n/Math.max(1,+x.events);
+ return '<div class="track"><span class="bar '+(x===z?'z':'')+'" style="width:'+v+'%"></span><span class="text">'+n+' 次　'+v.toFixed(1)+'%</span></div>'}).join('')+'</div>').join('');
+ el('note').textContent='Z 提前至少 5 日命中 '+z.at5+' 次，其中回落不足 5% 的有 '+z.fresh_at5+' 次，仍在上涨高位的有 '+z.high_at5+' 次。按双方各 '+z.eq_fp+' 次误报截断后，B 与 Z 分别提前至少 5 日命中 '+z.eq_ref5+' 和 '+z.eq_arm5+' 次。';
+ tab('alerts',['模型','警报','误报','待定及未知','命中','≥ 5 日','恰好 5 日','精确率'],rows.map(r=>[name[r.arm],r.alerts,r.fp,+r.pending + +r.unknown,r.matched,r.at5,r.exact5,r.precision?fmt(100*r.precision)+'%':'—']));
+ tab('cash',['模型','下跌日少亏','上涨日踏空','平盘及首日','摩擦','相对持有净差'],d.cash.filter(r=>r.period===pick('phase')&&r.scene===pick('scene')).map(r=>[name[r.arm],...[r.avoided,r.missed,r.flat,r.incremental_cost,r.net].map(fmt)]));
+ tab('ep',['日期','B 基准','A 脆弱性','H 高位','Z 联合','P 产业'],d.episodes.filter(r=>r.layer==='FIXED_ONLY'&&r.phase===pick('phase')&&r.event==='any').map(r=>[r.date,...[r.B,r.A,r.H,r.Z,r.P].map(x=>+x||'漏报')]));
+}
+for(const k of ['phase','group','event','budget','layer','scene'])el(k).onchange=render;render();
+</script></html>
