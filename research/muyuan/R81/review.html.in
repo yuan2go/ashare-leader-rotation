@@ -1,0 +1,50 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>R81 · 风险防御复盘</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f5ef;color:#163b36;font:16px/1.65 system-ui;margin:0}main{margin:auto;max-width:1080px;padding:4vw 18px}header{border-top:5px solid #163b36;padding:18px 0}h1{font-size:clamp(24px,4vw,38px);line-height:1.3;margin:10px 0}h2{font-size:21px}section{background:white;border-radius:12px;margin-bottom:18px;padding:18px;box-shadow:0 2px 8px #1231}select{background:#fafbf8;color:#11312e;padding:7px;border:1px solid #becfc9;font:inherit;border-radius:6px;margin:4px}table{font-variant-numeric:tabular-nums;text-align:right;border-collapse:collapse;width:100%;white-space:nowrap;font-size:15px}th,td{padding:8px;border-bottom:1px solid #eee}th:first-child,td:first-child{text-align:left}tr.mark{background:#ddf3eb}b{color:#a33d20}p,small{color:#49625d}svg{width:100%;min-width:640px;display:block}div.scroll{overflow:auto}text{font-size:13px;fill:#50635d}#legend{font-weight:650;color:#08765c}label{display:inline-block}
+</style><main>
+<header>牧原股份　 /　R81　 /　2015.01 — 2026.06<h1>持续减仓，能躲过哪一段下跌？</h1>
+<b>7 项主检验均未通过</b>　历史诊断 · 无新增样本外数据</header>
+<section><h2>逐月最深回撤</h2>
+<label id="legend">绿线 <select id="a"></select></label>
+<label style="color:#bc572a">橙线 <select id="b"></select></label>
+<div class="scroll"><svg id="chart" viewBox="0 0 960 300" role="img" aria-label="正常成交账户逐月最深回撤"></svg></div>
+<p id="detail"></p><small>按连续账户历史最高净值计算，0% 为前高。每月取最深的一天，悬停折点可查看数值。阴影标出已知的 2021 年 2 月至 2023 年 10 月下跌期。</small></section>
+<section><h2>仓位、费用与期末持股</h2>
+<label>口径 <select id="kind"><option value="book">连续整手账户</option><option value="match">等仓位和成本率</option><option value="nominal">等仓位和费用金额</option></select></label>
+<label>成交 <select id="scene"><option value="base">2bp</option><option value="slip7">7bp</option><option value="T2">双延迟</option><option value="sell_late">卖出晚一天</option><option value="buy_late">买回晚一天</option></select></label>
+<div class="scroll"><table id="grid"></table></div><p id="note"></p></section>
+<small>协议 b8cc6bd　·　DRAFT_NOT_LOCKED　·　回顾性研究，非交易指令</small></main>
+<script>
+const d=/*DATA*/, el=id=>document.getElementById(id);
+const names={U:'U 原等待',H:'H 买入持有',B:'B 二次半仓',Q:'Q 二次四分之一',D:'D 动态减仓',L:'L 等待修复',I:'I 立即恢复',S:'S 分批恢复',M:'M 均线',F:'F 固定仓位'};
+const fmt=(x,n=2)=>Number(x).toLocaleString('zh-CN',{minimumFractionDigits:n,maximumFractionDigits:n});
+const points=k=>d.dd.filter(t=>t.arm===k);
+function chart(){
+const xx=i=>58+880*i/(points('L').length-1),yy=v=>20+v*3.45;
+let s='<rect x="'+xx(73)+'" width="'+(xx(105)-xx(73))+'" y="20" height="240" fill="#f5eee6"/>';
+for(let j=0;j<=70;j+=10)s+='<path stroke="#d4dfdc" d="M55 '+yy(j)+'H940"/><text x="8" y="'+(5+yy(j))+'">'+(j?-j:0)+'%</text>';
+for(let i=0;i<138;i+=12)s+='<text x="'+(xx(i)-12)+'" y="288">'+(2015+i/12)+'</text>';
+let details=[];
+for(const [k,col] of [[el('b').value,'#bc572a'],[el('a').value,'#08765c']]){
+ const v=points(k),low=v.reduce((a,b)=>+a.dd>+b.dd?a:b);
+ s+='<polyline fill="none" stroke-width="2.5" stroke="'+col+'" points="'+v.map((t,i)=>xx(i)+','+yy(+t.dd)).join(' ')+'"/>';
+ v.forEach((t,i)=>s+='<circle r="4" fill="'+col+'" fill-opacity="0.18" cx="'+xx(i)+'" cy="'+yy(+t.dd)+'"><title>'+names[k]+' '+t.month+' −'+fmt(t.dd)+'%</title></circle>');
+ details.unshift(names[k]+' 最大回撤 '+fmt(low.dd)+'%（'+low.month+'）');
+}
+el('chart').innerHTML=s;el('detail').textContent=details.join('　·　');
+}
+function grid(){
+ const k=el('kind').value,real=k==='book',nom=k==='nominal';
+ el('scene').disabled=nom;
+ const rows=d[k].filter(t=>nom||t.scene===el('scene').value);
+ const heads=['方案','平均仓位','最大回撤','净值（万元）',...(real?['实股差','可补股数','摩擦（万元）']:['折算股差',nom?'费用（万元）':'累计成本率（bp）'])];
+ el('grid').innerHTML='<tr>'+heads.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+rows.map(t=>'<tr class="'+(t.arm==='L'?'mark':'')+'">'+[names[t.arm],fmt(t.avg)+'%',fmt(t.dd)+'%',fmt(t.nav/10000),...(real?[fmt(t.delta,0),fmt(t.capacity,0),fmt(t.friction/10000)]:[fmt(t.equiv_vs_F),fmt(nom?t.fees/10000:t.cost_bp)])].map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('');
+ el('note').textContent=real?'实股差相对持有。可补股数只用未结卖款按期末报价估算，未成交。平均仓位按收盘计算。':'开盘平均仓位统一为 80%，控制滞后波动率。折算股差为相对 F 的净值差除以期末收盘价，不能用于下单。'+(nom?'本项只复核正常成交。':'');
+}
+for(const id of ['a','b']){
+ el(id).innerHTML=['L','I','S','U','D','H'].map(k=>'<option value="'+k+'">'+names[k]+'</option>').join('');
+ el(id).value=id==='a'?'L':'D';el(id).onchange=chart;
+}
+el('kind').onchange=el('scene').onchange=grid;chart();grid();
+</script></html>
