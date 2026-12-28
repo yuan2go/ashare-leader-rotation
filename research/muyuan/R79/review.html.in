@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R79 ｜ 136 个上涨波段</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f0;color:#132e34;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1150px;margin:auto;padding:36px 22px}header{border-top:5px solid #123940;padding-top:15px}
+small,footer{color:#52676a}h1{font-size:clamp(24px,4vw,36px);margin:8px 0;line-height:1.3}h2{font-size:19px;margin:8px 0}
+.controls,.legend{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:12px 0}
+select,button{border:1px solid #bccbc8;border-radius:5px;padding:7px 10px;background:white;font:inherit;color:inherit;cursor:pointer}
+section{background:white;padding:18px;margin:20px 0;border:1px solid #dbe2da;border-radius:9px}
+#map{display:grid;grid-template-columns:repeat(auto-fit,minmax(43px,1fr));gap:5px}
+#map button{font:600 13px/1.6 system-ui;padding:6px 0;border:none;border-radius:3px}
+#map button[aria-pressed=true]{outline:3px solid #203143;outline-offset:1px}
+#map .faint{opacity:.24} .gain{background:#106963;color:white}.loss{background:#bb4c28;color:white}.flat{background:#dbe6ef}.off{background:#eceeea;color:#616e71}.pending{background:#ffda80}
+.legend span{border-radius:4px;padding:1px 6px;font-size:13px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+td,th{padding:9px 7px;border-bottom:1px solid #e1e5e4;text-align:right}th{font-weight:500;color:#52676a}
+td:first-child,th:first-child{text-align:left}#summary{font-size:17px;font-weight:600}footer{font-size:13px}b{color:#00675c}a{color:#00675c}
+</style>
+<main><header><small>牧原股份　/　R79　/　历史模拟　·　2026-12-28</small>
+<h1>被过滤的顶部，转跌后的第二次机会</h1>
+<p>两项新增规则均未通过。按波段查看独立卖点，观察多次小幅增股如何被少数大幅减股抵消。</p></header>
+<section><h2>主期新增交易相对 U 的股数变化</h2>
+<div class="controls"><select id="arm" aria-label="研究假设"><option value="A">A　持续卖压放回</option><option value="B">B　转跌后二次减仓</option></select>
+<select id="scene" aria-label="成交情景"><option value="base">正常成交 · 2bp</option><option value="T2">买卖各延迟一天</option></select>
+<select id="filter" aria-label="高亮波段"><option value="">全部波段</option><option value="gain">仅高亮增股</option><option value="loss">仅高亮减股</option><option value="none">仅高亮无预警段</option></select>
+<button id="case">跳到 12 月案例</button></div>
+<p id="summary"></p>
+<div class="legend"><span class="gain">增股</span><span class="loss">减股</span><span class="flat">持平</span><span class="off">无新增成交</span><span class="pending">待定或近期观察</span></div>
+<div id="map"></div><small>点击编号查看细节。每笔以一万股重置，格子按波段合计新增股差。主期在 2026-06-30 截断，跨界的第 133 段分开列示。近期观察不进入上方统计。</small></section>
+<section><h2 id="title"></h2><p id="desc"></p><div class="scroll"><table>
+<thead><tr><th>日期</th><th>触发类型</th><th>事后分型</th><th>G</th><th>卖压持续</th><th>U 确认</th><th>本臂确认日</th><th>卖出</th><th>买回</th><th>股差</th><th>20 日净值差 / 元</th></tr></thead>
+<tbody id="details"></tbody></table></div>
+<p id="foot"></p><small>G 通过代表效率较上一段下降。转跌行的分型引用该段第一次 R，不能算作提前预警。独立表须等满 20 个后续开盘，实际连续仓位和未执行指令另见 <a href="report/case.csv">12 月账户</a>。</small></section>
+<footer>R79 · 输入采用 ALR、Alpha Lake 与网关快照。事后归因不可作为实时信号。<a href="README.md">研究结论</a>　<a href="protocol.md">事前协议</a>　<a href="report/paired.csv">统计表</a></footer></main>
+<script>
+const waves=@DATA@;
+const el=id=>document.getElementById(id), sign=x=>(x>0?'+':'')+x.toLocaleString('zh-CN'), yn=x=>x===''?'—':Number(x)?'是':'否';
+let selected=95;
+function render(){
+ const col=el('arm').value==='A'?7:8, scene=el('scene').value, filter=el('filter').value;
+ let num=0, change=0, plus=0, minus=0;
+ const map=el('map');map.innerHTML='';
+ waves.forEach(w=>{
+  const all=w.events.filter(e=>e[0]===scene);
+  const added=all.filter(e=>+e[col]&&!+e[6]&&e[1]<='2026-06-30'&&e[12]!=='');
+  let v=0;
+  for(const e of added){let a=+e[12];num++;if(a>0)plus++;if(a<0)minus++;v+=a;change+=a}
+  const style=added.length?(v>0?'gain':v<0?'loss':'flat'):(+w.wave>=133?'pending':'off');
+  let btn=document.createElement('button');btn.textContent=w.wave;btn.title=w.trough+' · '+(added.length?sign(v)+' 股':'无主期新增成熟交易');
+  btn.className=style+((filter&&filter!==style&&!(filter==='none'&&+w.R===0))?' faint':'');
+  btn.setAttribute('aria-pressed',String(+w.wave===selected));btn.onclick=()=>{selected=+w.wave;render()};map.appendChild(btn);
+ });
+ el('summary').textContent=num+' 笔　增股 '+plus+' 笔　减股 '+minus+' 笔　持平 '+(num-plus-minus)+' 笔　合计 '+sign(change)+' 股';
+ const w=waves[selected-1], rows=w.events.filter(e=>e[0]===scene);
+ el('title').textContent='第 '+w.wave+' 段　'+w.trough+' 至 '+(w.turned||'未结束');
+ el('desc').textContent='确认上行 '+w.confirmed+'　最高收盘日 '+w.peak_asof+'　原始 R '+w.R+' 次　G 通过 '+w.G+' 次';
+ el('details').innerHTML=rows.map(e=>{
+ const go=+e[col],label={top:'顶部',relay:'中继',timeout:'到期',pending:'待定'}[e[3]];
+ return '<tr>'+[e[1],e[2]==='R'?'回落':'转跌',label,yn(e[4]),yn(e[5]),yn(e[6]),go?e[9]:'—',go?e[10]||'待定':'—',go?e[11]||'待定':'—',go?(e[12]===''?'待定':sign(+e[12])):'—',go?(e[13]===''?'待定':sign(+e[13])):'—'].map(v=>'<td>'+v+'</td>').join('')+'</tr>'}).join('');
+ el('foot').textContent=rows.length?'所选规则的每笔股差均相对于持有。与 U 相同的交易不进入新增增量。':'该段没有原始预警，不启动二次减仓。';
+}
+for(const id of ['arm','scene','filter'])el(id).onchange=render;
+el('case').onclick=()=>{selected=136;el('filter').value='';render()};render();
+</script></html>
