@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>R80 · 缺口规模与反弹风险</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f5f3;color:#172e36;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;margin:0}
+main{max-width:1110px;margin:auto;padding:32px 20px}section{background:white;border:1px solid #d5e0df;border-radius:10px;padding:20px;margin:18px 0}
+header{border-top:5px solid #17435b;padding-top:14px}h1,h2,p{margin:6px 0}h1{font-size:clamp(22px,4vw,32px)}h2{font-size:19px}
+small,footer{color:#546a72}a{color:#11695f}.row,.metrics{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.metrics>div{flex:1;min-width:155px;margin:12px 0;padding-left:12px;border-left:3px solid #159785}
+strong{display:block;font-size:23px;font-weight:600;font-variant-numeric:tabular-nums}
+button,select{font:inherit;padding:6px 10px;background:white;color:inherit;border:1px solid #bdcdcf;border-radius:5px;cursor:pointer}
+#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:5px;margin:14px 0}
+#grid button{font-size:13px;padding:5px;border:none}.sel{outline:3px solid #102334;outline-offset:1px}
+.win{background:#096c63;color:white}.neg{background:#c04c30;color:white}.eq{background:#dae8ec}.na{background:#f0f0ee;color:#606e70}.case{background:#ffda86}
+span{padding:3px 6px;border-radius:4px;font-size:13px}#detail{background:#eef3f5;padding:14px;border-radius:8px;margin-top:15px}
+svg{width:100%;display:block}#detail b{color:#11695f}#detail p{font-variant-numeric:tabular-nums}
+</style>
+<main><header><small>牧原股份　/　R80　/　2026-12-28　/　历史诊断</small><h1>少卖能缩小缺口，能否选对时点？</h1>
+<p>主期每笔重置一万股。动态方案在反弹侧卖四分之一，延续侧卖一半。五项检验均未通过，不改变 U 研究对照。</p></header>
+<section><div class="row"><h2>86 次固定二次减仓</h2>
+<select id="scene" aria-label="成交假设"><option value="base">正常 2bp</option><option value="slip7">滑点 7bp</option><option value="T2">双边各迟一天</option><option value="sell_late">只迟卖</option><option value="buy_late">只迟买</option></select>
+<select id="ctrl" aria-label="对照"><option value="M">M · 等股数和股日</option><option value="N">N · 再平衡金额和金额天数</option><option value="B">B · 半仓，暴露不同</option><option value="Q">Q · 四分之一，暴露不同</option></select></div>
+<div class="metrics" id="metrics"></div>
+<small>横轴按原波段顺序排列，纵轴为各笔实际补完相对持有的股差。橙色表示少买，绿色表示增股。点击柱形可查看对应交易。</small>
+<svg viewBox="0 0 1010 236" id="plot" role="img" aria-label="各次动态减仓回补股差"></svg>
+<small>上方增量按独立重置交易汇总，净值按卖后第 20 日收盘估值。M 和 N 是事后配平的期望值，不能直接成交。</small>
+</section>
+<section><div class="row"><h2>全部 136 个上涨波段</h2><button id="jump">12 月案例</button><button id="both">深跌和反弹兼有的案例</button></div>
+<p><span class="win">增股</span> <span class="neg">减股</span> <span class="eq">持平</span> <span class="case">近期观察</span> <span class="na">未入固定样本</span></p>
+<div id="grid"></div><div id="detail" aria-live="polite"></div></section>
+<footer>5 日快速反弹与 20 日继续下跌均以卖日复权开盘为基准，阈值分别为 +5% 和 −5%。两种情况可能在不同日期出现。<a href="README.md">报告</a>　<a href="report/events.csv">逐笔表</a>　<a href="report/tests.csv">统计检验</a></footer></main>
+<script>
+const data=@DATA@, $=k=>document.getElementById(k);
+let active='4';
+function fmt(x,n=0){return (+x).toLocaleString('zh-CN',{maximumFractionDigits:n})}
+function render(){
+ const scene=$('scene').value,ctrl=$('ctrl').value,events=data.e.filter(e=>e.scene===scene);
+ const arm=k=>data.a.find(a=>a.scene===scene&&a.arm===k),d=arm('D'),r=arm(ctrl);
+ const value=(z,key)=>+z[(+z.full?'B_':'Q_')+key];
+ $('metrics').innerHTML=[['D 股差合计',fmt(d.shares)+' 股'],['相对 '+ctrl+' 增量',fmt(d.shares-r.shares,1)+' 股'],['相对 '+ctrl+' 净值增量',fmt(d.nav-r.nav)+' 元'],['实际少买超过 10%',fmt(d.severe*100,2)+'%']].map(a=>'<div><small>'+a[0]+'</small><strong>'+a[1]+'</strong></div>').join('');
+ const scale=150/Math.max(1500,...events.map(e=>Math.abs(value(e,'shares'))));
+ $('plot').innerHTML='<path d="M45 64H1001" stroke="#8da4aa"/><text x="12" y="69" fill="#647c84">0</text>'+events.map((e,i)=>{
+ let v=value(e,'shares'),h=Math.max(2,Math.abs(v)*scale),y=v>0?64-h:64;
+ return '<rect x="'+(47+i*11)+'" y="'+y+'" width="9" height="'+h+'" fill="'+(v>0?'#096c63':v<0?'#c04c30':'#8da4aa')+'" stroke="'+(active===e.wave?'#0d2134':'none')+'" onclick="choose(\''+e.wave+'\')"><title>第 '+e.wave+' 段　'+v+' 股</title></rect>'}).join('');
+ const grid=$('grid');grid.innerHTML='';
+ for(const w of data.w){let e=events.find(e=>e.wave===w.wave),b=document.createElement('button'),v=e?value(e,'shares'):0;
+ b.textContent=w.wave;b.title=w.confirmed;b.className=(e?(v>0?'win':v<0?'neg':'eq'):(w.role==='case'?'case':'na'))+(active===w.wave?' sel':'');b.onclick=()=>choose(w.wave);grid.appendChild(b)}
+ const w=data.w.find(w=>w.wave===active),z=events.find(e=>e.wave===active);
+ let info='<b>第 '+active+' 段</b>　确认上行 '+w.confirmed+'　转跌 '+w.turned+'　原始提示 '+w.R+' 次';
+ if(z){
+ const weight=ctrl==='B'?1:ctrl==='Q'?0:+z[ctrl],ref=weight*z.B_shares+(1-weight)*z.Q_shares;
+ info+='<p>转跌评分 '+w.D+' / 3　卖出 '+z.sale+'　回补 '+z.cover+'　缺口 '+z.days+' 个交易日</p><p>5 日最大上涨 '+fmt(z.up5,2)+'%　20 日最大下跌 '+fmt(z.down20,2)+'%　动态卖出 '+(+z.full?'5,000':'2,500')+' 股</p><p>最大潜在少买 '+fmt(value(z,'max_short'))+' 股　最终股差 '+fmt(value(z,'shares'))+' 股　相对 '+ctrl+' 增量 '+fmt(value(z,'shares')-ref,2)+' 股</p>';
+ }else if(w.role==='case')info+='<p>近期观察，评分 '+w.D+' / 3。未计入主检验。<a href="report/case.csv">12 月连续账户</a></p>';
+ else info+='<p>'+(w.role==='no_R'?'无原始预警。':'没有符合 R79 定义的二次减仓。')+'</p>';
+ $('detail').innerHTML=info;
+}
+function choose(w){active=w;render()}
+$('scene').onchange=$('ctrl').onchange=render;$('jump').onclick=()=>choose('136');
+$('both').onclick=()=>{const a=data.e.filter(e=>e.scene===$('scene').value&&+e.fast&&+e.deep);if(a.length)choose(a[(1+a.findIndex(z=>z.wave===active))%a.length].wave)};
+render();
+</script></html>
