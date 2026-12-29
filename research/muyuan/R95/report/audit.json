@@ -1,0 +1,133 @@
+{
+  "cumulative": 4477,
+  "draws": 250000,
+  "family": 684,
+  "inputs": {
+    "events": "a7ad83ae427457cd789d440876131c2a921ab9fcc752c995d7cddadaadfcaa8d",
+    "ids": {
+      "audit.json": "f062f43ea1d51ce7196d3605f9dd2a8be8b3d9891ad993eb94d6e4151ee5c72a",
+      "cases.csv": "f2c742081413de4956082acb3f8d826bc8317b503f632b20eb964898d9ac040e",
+      "events.parquet": "6c2f716dd1a3c4f363a9c44529c067ae8468f9f527c706ea4210a0404fc5574f",
+      "fixed745.csv": "56749a4d08a9f96f2781f946ffe0d662aba026fa28308a3fd6a2bc367e687f62",
+      "late.csv": "4320a97a52128527be0f8a81e5089b304b68105b4115987d3c845e896c8cfeba",
+      "pairs.csv": "7fd66f7d895505674db5d0d0c8101817e80fd88e74442688a4f298bedff8299e"
+    },
+    "matched": 10503,
+    "protocol": "55e2ab98aea8042039a5b15125552370998276efd5017ab4550d0f2922b91fc1",
+    "rows": 78695,
+    "upstream": {
+      "R91": "da778f811d0eb25168a1f209219a45603260e6a4cc4773aa1e4ed6b968b80756",
+      "R91_events": "ab48bd3cfd51eb28785dfb6e0c1105a3710a70703decee3830308c5a9abe0277",
+      "daily": {
+        "R62/v3/FIXED_ONLY.parquet": "31d9a1c49b4e6afeed26ab08a70e44aafcbc58c0913b01389575a4ed2e98394e",
+        "R62/v3/REVISED_PROXY.parquet": "d3f5c344e02331aa602f9f8c499b1e27cf47295fecaedc2025b26b8e3547a35d",
+        "R62/v3/lake.parquet": "34d8737ccd388e74595b01ea8d85ee3966460907555194613907b75a7fefcd12"
+      },
+      "frozen": {
+        "engine.py": "090dc7f92ca6f90f4e76ad07a5606dfbbac7a044e87ab572215dce54d38bda80",
+        "inputs.py": "3d7368c679d4ed6935bbd0769cd0acf96f29b5a6bdbe9ba77d46de0878dc2c75",
+        "offline/engine.js": "26094e36ba5c79a243cce72fa5604e723fd485f851da237360b6228bc05ef945",
+        "offline/input.js": "ee9336ef3e41da02d0dd1e9045eeb6e623465d6ec1727d52123b38ebd3b2ffca",
+        "policy.json": "3dc3639a1b498c2e1620a9d5eecb18da477357293005f75826dcdd8bd717f55a"
+      },
+      "lake": {
+        "end": 2790,
+        "files": 408,
+        "industry": "8529f49c499329807f9bdeb21ddb99aff8854a0071d6c9ee9e393537e5b56358",
+        "manifests": {
+          "2016-01-01-2022-12-31-0c4932fcbede084b": "33fbeedc0ce4aa1d5107c9265537afa986c90f567faa3a5e3cba0b342fc23a0a",
+          "2023-01-01-2026-11-30-8ba027d4663de16e": "9c6739ee2054be512805a2222cf4c37ac2272a99b2c97f3ca0db4c2c3f42301c",
+          "sw2021_industry_is": "9bca21217d5bfdcca70afa94ef412bceca94a59c25f7dcd27306275decdb9259",
+          "sw2021_industry_oos": "9a87c3d082915f3bf04e993f5b8732d181a039496fbafab8d9cd9f0fe4cb8c2d"
+        },
+        "subjects": 281,
+        "sw_clock": [
+          "sw2021_backfilled_interval"
+        ],
+        "vintages": [
+          "2026-12-11",
+          "2026-12-11"
+        ]
+      },
+      "protocol": "b85e237afe919c3e10983a4f30e043485d5dbd911222ce4ca937d9028d4bfe0d",
+      "source": {
+        "digests": {
+          "bars.parquet": "151188b4cec15f38535ddb6a7436da66d5bcbf08ab967ca0beda7482d3423052",
+          "sample.parquet": "7cd9ebe75115473960aa77262f9d746cefd55493573b0d5f9251bbd29da03ea5"
+        },
+        "manifests": {
+          "2016-01-01-2022-12-31-0c4932fcbede084b": "33fbeedc0ce4aa1d5107c9265537afa986c90f567faa3a5e3cba0b342fc23a0a",
+          "2023-01-01-2026-11-30-8ba027d4663de16e": "9c6739ee2054be512805a2222cf4c37ac2272a99b2c97f3ca0db4c2c3f42301c",
+          "sw2021_industry_is": "9bca21217d5bfdcca70afa94ef412bceca94a59c25f7dcd27306275decdb9259",
+          "sw2021_industry_oos": "9a87c3d082915f3bf04e993f5b8732d181a039496fbafab8d9cd9f0fe4cb8c2d"
+        },
+        "partitions": 278,
+        "rows": 455145,
+        "sampling": {
+          "candidates": {
+            "传媒": 125,
+            "公用事业": 96,
+            "医药生物": 285,
+            "商贸零售": 92,
+            "国防军工": 75,
+            "基础化工": 279,
+            "家用电器": 54,
+            "建筑材料": 70,
+            "建筑装饰": 120,
+            "房地产": 123,
+            "机械设备": 325,
+            "汽车": 168,
+            "环保": 65,
+            "电力设备": 172,
+            "电子": 225,
+            "石油石化": 32,
+            "社会服务": 52,
+            "纺织服饰": 91,
+            "综合": 34,
+            "美容护理": 11,
+            "计算机": 205,
+            "轻工制造": 98,
+            "通信": 85,
+            "银行": 32,
+            "非银金融": 73,
+            "食品饮料": 87
+          },
+          "date": "2019-12-31",
+          "held": 5,
+          "n": 130,
+          "sectors": 26,
+          "universe": 3074
+        }
+      }
+    },
+    "waits": "2e92436e3d2a9a1ad670c59a0ec5960f23427e01ade2ea772d6fb25416764c29"
+  },
+  "natural_oos": 0,
+  "private": {
+    "dev.lock": "9db60554cb58175b3fc10b063dd6ede19406e735b6a2bc5d8b50b83760ff2dd3",
+    "eval.lock": "ba46e8afb167007f973b6966531046c8fa1cbf0e4e6f197cf1cd51beb10d2d5f",
+    "power.lock": "f584de829b97a2db345548627382915f5e36555cbfb86fb7fcead7baba18249e"
+  },
+  "status": "DRAFT_NOT_LOCKED",
+  "strict_pit": "INCONCLUSIVE",
+  "tables": {
+    "annual": "daf5a0b3c6e724c6cdd733da859f646c842a191bfe650f22e40e8a2f5ab2718e",
+    "breaks": "00be791e7e641c5a0ed5e23bf310a55add4dc57f4a942c475ae410de358ba29a",
+    "coverage": "8486e9e91a507d160b888e3ea70b3c9c9d8e1f076717f31355e61d7f1ca36933",
+    "deletions": "e11cfb334ca4a7ba19450876553dff70ee74443c5eba056b816f0a84c986977d",
+    "distribution": "43f4018051e531f9e6d0131f7b5951010cd8c80277c7c204dfeef74b4f89bc36",
+    "equal": "53c8861c03747c38b7720aa439d0bf5ac51bc977f6346cfdb63f6e4dbab43e6e",
+    "folds": "003bcf1233e484c834208dea322014be654a343442fe7e12397951d27ebf6997",
+    "late_calls": "a75a2732c1800017b75bdb56f73501bd22d13de3c7905081416dc5db84674ba5",
+    "models": "1bd83a4b2204c115d34f8d6319e59af0fdebe40b40ed6196c3d39ccf256939ab",
+    "paired": "6a9b1391206d3b70297ddaee25abadc148b84656a494c603e8d765d7b69c3c97",
+    "power": "38930b1afda7417c41a599f9fe2b643bc833397914228ecbd0eabe8648bb677f",
+    "precision": "69203f0ea20274bfc4818946af069791792ad3338572b4403fa81fae5be0d2ae",
+    "refresh": "482ea4352f6a59900aa216c242727c2e0e445420d2c3dd407579cd9934f9a914",
+    "shifts": "197e8ffa1bb384c7d31f3d9303f746320864492ca8aad8bd108109ff51b9cbb8",
+    "starts": "8394227d418c448fe341b7479b116826986d510ba97ecd282c064cf9ee5724ba",
+    "state": "cce997729ae8048f044cd7493c71fd7792a74f8ab8fbdffb4de1cbb30dd9df2b",
+    "tests": "424df44031563e8110cb9073011654541c325f2f841ea93872856d8c1689e84e",
+    "wait": "6064c3fa828141dc3f4c08d41d06efec7d23571c1e4b291c74ad3a1beea26aad"
+  }
+}
