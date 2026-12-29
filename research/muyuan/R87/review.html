@@ -1,0 +1,51 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>R87 · 趋势识别复盘</title><style>
+    body{margin:3em auto;max-width:990px;padding:0 4%;font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif;color:#152f3d;background:#f6f7f3;font-variant-numeric:tabular-nums}
+    h1,h2{line-height:1.3}h1{font-size:clamp(26px,5vw,42px)}h2{margin-top:1.6em}
+    header,b{color:#046c60}header{letter-spacing:2px;font-weight:600}section{display:none}
+    input{opacity:0;position:absolute}label,summary{cursor:pointer;font-weight:600}label{display:inline-block;padding:6px 12px;border-radius:5px}
+    input:checked+label{background:#125a57;color:white}input:focus-visible+label{outline:3px solid #cf8725}
+    #h0:checked~#p0,#h3:checked~#p3,#h5:checked~#p5,#h10:checked~#p10{display:block}
+    .score,.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;align-items:start}
+    .score>div,details{background:white;padding:14px;border:1px solid #dce5df;border-radius:7px}
+    b{display:block;font-size:24px}.scroll{overflow:auto}table{white-space:nowrap;border-collapse:collapse;width:100%}td,th{text-align:right;border-bottom:1px solid #d2dcdb;padding:8px}
+    td:first-child,th:first-child{text-align:left}th{background:#e8eeeb}small{display:block;color:#536571;margin-top:1em}
+    .bar{margin-top:.8em;display:grid;align-items:center;grid-template-columns:80px 1fr 68px;gap:7px}.bar div{background:#edf2f1}i{display:block;height:10px;background:#13847a}
+    @media(min-width:720px){.score{grid-template-columns:repeat(4,1fr)}}@media(max-width:650px){.grid{grid-template-columns:1fr}}
+    </style><header>ALR　/　R87　　历史诊断</header>
+    <h1>站回破位线后，能否再吃一段上涨？</h1>
+    <p>四行业 20 股，2023-01-03 至 2026-06-30。原 745 次首次破位，723 次独立机会，172 次次日收复。牧原单独留出。切换终点，观察同一批机会的胜率变化。</p>
+    <h2>01　什么时候结算</h2><input type="radio" name="clock" id="h0" ><label for="h0">原终点</label><input type="radio" name="clock" id="h3" ><label for="h3">3 日</label><input type="radio" name="clock" id="h5" checked><label for="h5">5 日</label><input type="radio" name="clock" id="h10" ><label for="h10">10 日</label><section id="p0"><p>可变终点，重新同步时结束差额，最迟到期或期末。</p>
+        <div class="score"><div>正收益 <b>131 / 172</b></div><div>正收益占比 <b>76.2%</b></div>
+        <div>重新同步 <b>86.0%</b></div><div>全额毛均值 <b>+1.500%</b></div></div>
+        <h3>同一起点，提前动用多少现金</h3><div class="scroll"><table><tr><th>投入</th><th>平均</th><th>中位</th><th>最差</th><th>最好</th></tr><tr><td>0%</td><td>+0.000%</td><td>+0.000%</td><td>+0.000%</td><td>+0.000%</td></tr><tr><td>50%</td><td>+0.780%</td><td>+0.995%</td><td>-10.765%</td><td>+8.527%</td></tr><tr><td>100%</td><td>+1.500%</td><td>+1.980%</td><td>-22.831%</td><td>+16.384%</td></tr></table></div>
+        <h3>全额相对随机选择</h3><div class="scroll"><table><tr><th>匹配</th><th>笔数</th><th>收复组</th><th>随机期望</th><th>差值（百分点）</th><th>60 日块区间（百分点）</th></tr><tr><td>同股同年</td><td>172</td><td>+1.500%</td><td>+0.691%</td><td>+0.809</td><td>-0.10 ～ +1.62</td></tr><tr><td>再配事后时长</td><td>63</td><td>+0.964%</td><td>+1.030%</td><td>-0.066</td><td>-0.70 ～ +0.51</td></tr></table></div></section><section id="p3"><p>从可买入的开盘起固定 3 个交易日。期间再突破也不改终点。</p>
+        <div class="score"><div>正收益 <b>80 / 172</b></div><div>正收益占比 <b>46.5%</b></div>
+        <div>期间再突破 <b>34.9%</b></div><div>全额毛均值 <b>+0.037%</b></div></div>
+        <h3>同一起点，提前动用多少现金</h3><div class="scroll"><table><tr><th>投入</th><th>平均</th><th>中位</th><th>最差</th><th>最好</th></tr><tr><td>0%</td><td>+0.000%</td><td>+0.000%</td><td>+0.000%</td><td>+0.000%</td></tr><tr><td>50%</td><td>+0.040%</td><td>-0.099%</td><td>-7.117%</td><td>+10.103%</td></tr><tr><td>100%</td><td>+0.037%</td><td>-0.197%</td><td>-14.779%</td><td>+19.279%</td></tr></table></div>
+        <h3>全额相对随机选择</h3><div class="scroll"><table><tr><th>匹配</th><th>笔数</th><th>收复组</th><th>随机期望</th><th>差值（百分点）</th><th>60 日块区间（百分点）</th></tr><tr><td>同股同年</td><td>172</td><td>+0.037%</td><td>-0.078%</td><td>+0.115</td><td>-0.25 ～ +0.43</td></tr><tr><td>再配前高距离</td><td>119</td><td>-0.310%</td><td>-0.132%</td><td>-0.178</td><td>-0.63 ～ +0.29</td></tr></table></div></section><section id="p5"><p>从可买入的开盘起固定 5 个交易日。期间再突破也不改终点。</p>
+        <div class="score"><div>正收益 <b>88 / 172</b></div><div>正收益占比 <b>51.2%</b></div>
+        <div>期间再突破 <b>49.4%</b></div><div>全额毛均值 <b>+0.708%</b></div></div>
+        <h3>同一起点，提前动用多少现金</h3><div class="scroll"><table><tr><th>投入</th><th>平均</th><th>中位</th><th>最差</th><th>最好</th></tr><tr><td>0%</td><td>+0.000%</td><td>+0.000%</td><td>+0.000%</td><td>+0.000%</td></tr><tr><td>50%</td><td>+0.388%</td><td>+0.052%</td><td>-7.117%</td><td>+13.280%</td></tr><tr><td>100%</td><td>+0.708%</td><td>+0.103%</td><td>-14.779%</td><td>+25.002%</td></tr></table></div>
+        <h3>全额相对随机选择</h3><div class="scroll"><table><tr><th>匹配</th><th>笔数</th><th>收复组</th><th>随机期望</th><th>差值（百分点）</th><th>60 日块区间（百分点）</th></tr><tr><td>同股同年</td><td>172</td><td>+0.708%</td><td>+0.443%</td><td>+0.265</td><td>-0.23 ～ +0.73</td></tr><tr><td>再配前高距离</td><td>119</td><td>+0.623%</td><td>+0.621%</td><td>+0.003</td><td>-0.60 ～ +0.64</td></tr></table></div></section><section id="p10"><p>从可买入的开盘起固定 10 个交易日。期间再突破也不改终点。</p>
+        <div class="score"><div>正收益 <b>97 / 172</b></div><div>正收益占比 <b>56.4%</b></div>
+        <div>期间再突破 <b>68.6%</b></div><div>全额毛均值 <b>+1.547%</b></div></div>
+        <h3>同一起点，提前动用多少现金</h3><div class="scroll"><table><tr><th>投入</th><th>平均</th><th>中位</th><th>最差</th><th>最好</th></tr><tr><td>0%</td><td>+0.000%</td><td>+0.000%</td><td>-0.000%</td><td>-0.000%</td></tr><tr><td>50%</td><td>+0.831%</td><td>+0.338%</td><td>-8.427%</td><td>+15.794%</td></tr><tr><td>100%</td><td>+1.547%</td><td>+0.674%</td><td>-17.631%</td><td>+29.430%</td></tr></table></div>
+        <h3>全额相对随机选择</h3><div class="scroll"><table><tr><th>匹配</th><th>笔数</th><th>收复组</th><th>随机期望</th><th>差值（百分点）</th><th>60 日块区间（百分点）</th></tr><tr><td>同股同年</td><td>172</td><td>+1.547%</td><td>+0.788%</td><td>+0.759</td><td>+0.07 ～ +1.41</td></tr><tr><td>再配前高距离</td><td>119</td><td>+0.799%</td><td>+0.550%</td><td>+0.248</td><td>-0.56 ～ +1.07</td></tr></table></div></section><small>均为独立区间毛对数收益。等待基准在区间内留现金。事后时长无法提前使用。随机期望含被选机会，区间按同步市场日块近似，未校正多重比较。</small>
+    <h2>02　持仓越久，覆盖越高吗？</h2><p>展开各方案。比较同一持仓路径在真实时间和整体错开后的表现。</p><div class="grid"><details><summary>破五日低退出　·　估费后 -3.00%</summary><div class="bar">平均仓位<div><i style="width:36.763%"></i></div>36.8%</div><div class="bar">大段覆盖<div><i style="width:69.528%"></i></div>69.5%</div><div class="bar">错位覆盖<div><i style="width:37.472%"></i></div>37.5%</div>
+        <p>逐股平均最大回撤 31.19%（毛）</p>
+        <p>平均累计对数收益拆分<br>大涨段 +86.33%　小涨段 +32.58%<br>其余 -119.06%　合计 -0.15%<br>错位均值 +11.96%</p></details><details><summary>次日收复补半仓　·　估费后 +3.37%</summary><div class="bar">平均仓位<div><i style="width:40.731%"></i></div>40.7%</div><div class="bar">大段覆盖<div><i style="width:71.887%"></i></div>71.9%</div><div class="bar">错位覆盖<div><i style="width:41.361%"></i></div>41.4%</div>
+        <p>逐股平均最大回撤 30.23%（毛）</p>
+        <p>平均累计对数收益拆分<br>大涨段 +93.60%　小涨段 +39.62%<br>其余 -126.66%　合计 +6.56%<br>错位均值 +13.71%</p></details><details><summary>次日收复补全仓　·　估费后 +10.02%</summary><div class="bar">平均仓位<div><i style="width:44.779%"></i></div>44.8%</div><div class="bar">大段覆盖<div><i style="width:74.214%"></i></div>74.2%</div><div class="bar">错位覆盖<div><i style="width:45.338%"></i></div>45.3%</div>
+        <p>逐股平均最大回撤 30.42%（毛）</p>
+        <p>平均累计对数收益拆分<br>大涨段 +100.75%　小涨段 +46.70%<br>其余 -134.70%　合计 +12.75%<br>错位均值 +14.72%</p></details><details><summary>破十日低退出　·　估费后 +7.93%</summary><div class="bar">平均仓位<div><i style="width:51.939%"></i></div>51.9%</div><div class="bar">大段覆盖<div><i style="width:76.801%"></i></div>76.8%</div><div class="bar">错位覆盖<div><i style="width:52.716%"></i></div>52.7%</div>
+        <p>逐股平均最大回撤 33.92%（毛）</p>
+        <p>平均累计对数收益拆分<br>大涨段 +112.84%　小涨段 +49.36%<br>其余 -156.35%　合计 +5.85%<br>错位均值 +16.65%</p></details><details><summary>最多多等二十日　·　估费后 +34.80%</summary><div class="bar">平均仓位<div><i style="width:88.360%"></i></div>88.4%</div><div class="bar">大段覆盖<div><i style="width:92.393%"></i></div>92.4%</div><div class="bar">错位覆盖<div><i style="width:89.198%"></i></div>89.2%</div>
+        <p>逐股平均最大回撤 37.49%（毛）</p>
+        <p>平均累计对数收益拆分<br>大涨段 +158.76%　小涨段 +109.38%<br>其余 -248.95%　合计 +19.19%<br>错位均值 +26.08%</p></details><details><summary>持续持有　·　估费后 +52.24%</summary><div class="bar">平均仓位<div><i style="width:100.000%"></i></div>100.0%</div><div class="bar">大段覆盖<div><i style="width:100.000%"></i></div>100.0%</div><div class="bar">错位覆盖<div><i style="width:100.000%"></i></div>100.0%</div>
+        <p>逐股平均最大回撤 40.44%（毛）</p>
+        <p>平均累计对数收益拆分<br>大涨段 +173.39%　小涨段 +126.87%<br>其余 -273.58%　合计 +26.68%<br>错位均值 +26.68%</p></details></div>
+    <small>标题为逐股累计收益的算术平均，按 2bp 滑点和比例费税估算。分段使用逐股累计毛对数收益，合计允许舍入差。错位仅用于回顾性归因。</small>
+    <h2>03　识别触线和预测盈利</h2>
+    <p>最简单的距十日高点指标对五日内再突破的排序 AUC 约为 0.72，对五日上涨约为 0.47。联合模型分别约为 0.66–0.68、0.47–0.52。达到前高不保证买回后能留下收益。</p>
+    <small>24 项主检验均未通过 · DRAFT_NOT_LOCKED · 严格 PIT 未定 · 自然 OOS 0</small></html>
