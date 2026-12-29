@@ -1,0 +1,98 @@
+{
+  "inputs": {
+    "R88_events": "ad41b946377128269bb1f9f27e8e938f096c3e42ba416b1a735670d80634b61f",
+    "R90": "7c24f58731e7979561b54255ac50f7175355ac02a93bf59814f8e6cb62932ef2",
+    "daily": {
+      "R62/v3/FIXED_ONLY.parquet": "31d9a1c49b4e6afeed26ab08a70e44aafcbc58c0913b01389575a4ed2e98394e",
+      "R62/v3/REVISED_PROXY.parquet": "d3f5c344e02331aa602f9f8c499b1e27cf47295fecaedc2025b26b8e3547a35d",
+      "R62/v3/lake.parquet": "34d8737ccd388e74595b01ea8d85ee3966460907555194613907b75a7fefcd12"
+    },
+    "events": "ab48bd3cfd51eb28785dfb6e0c1105a3710a70703decee3830308c5a9abe0277",
+    "frozen": {
+      "engine.py": "090dc7f92ca6f90f4e76ad07a5606dfbbac7a044e87ab572215dce54d38bda80",
+      "inputs.py": "3d7368c679d4ed6935bbd0769cd0acf96f29b5a6bdbe9ba77d46de0878dc2c75",
+      "offline/engine.js": "26094e36ba5c79a243cce72fa5604e723fd485f851da237360b6228bc05ef945",
+      "offline/input.js": "ee9336ef3e41da02d0dd1e9045eeb6e623465d6ec1727d52123b38ebd3b2ffca",
+      "policy.json": "3dc3639a1b498c2e1620a9d5eecb18da477357293005f75826dcdd8bd717f55a"
+    },
+    "protocol": "4c22e8f26e9085647a1065e807602ca228f99098d7c70b64d3220d7b66b9e173",
+    "source": {
+      "digests": {
+        "bars.parquet": "151188b4cec15f38535ddb6a7436da66d5bcbf08ab967ca0beda7482d3423052",
+        "sample.parquet": "7cd9ebe75115473960aa77262f9d746cefd55493573b0d5f9251bbd29da03ea5"
+      },
+      "manifests": {
+        "2016-01-01-2022-12-31-0c4932fcbede084b": "33fbeedc0ce4aa1d5107c9265537afa986c90f567faa3a5e3cba0b342fc23a0a",
+        "2023-01-01-2026-11-30-8ba027d4663de16e": "9c6739ee2054be512805a2222cf4c37ac2272a99b2c97f3ca0db4c2c3f42301c",
+        "sw2021_industry_is": "9bca21217d5bfdcca70afa94ef412bceca94a59c25f7dcd27306275decdb9259",
+        "sw2021_industry_oos": "9a87c3d082915f3bf04e993f5b8732d181a039496fbafab8d9cd9f0fe4cb8c2d"
+      },
+      "partitions": 278,
+      "rows": 455145,
+      "sampling": {
+        "candidates": {
+          "传媒": 125,
+          "公用事业": 96,
+          "医药生物": 285,
+          "商贸零售": 92,
+          "国防军工": 75,
+          "基础化工": 279,
+          "家用电器": 54,
+          "建筑材料": 70,
+          "建筑装饰": 120,
+          "房地产": 123,
+          "机械设备": 325,
+          "汽车": 168,
+          "环保": 65,
+          "电力设备": 172,
+          "电子": 225,
+          "石油石化": 32,
+          "社会服务": 52,
+          "纺织服饰": 91,
+          "综合": 34,
+          "美容护理": 11,
+          "计算机": 205,
+          "轻工制造": 98,
+          "通信": 85,
+          "银行": 32,
+          "非银金融": 73,
+          "食品饮料": 87
+        },
+        "date": "2019-12-31",
+        "held": 5,
+        "n": 130,
+        "sectors": 26,
+        "universe": 3074
+      }
+    }
+  },
+  "natural_oos": 0,
+  "private": {
+    "dev.lock": "dc5df00154a924ee6690318f953a8d56097f11efd0f99fa842afcf10dc9fc57b",
+    "eval.lock": "260b144d417dbcda2bfab3d222e246ebdc1b64d900eaacbfd262c97e7ec1ec9f",
+    "power.lock": "fb7be214657d2a83323693f25d57f70614209d89fc19884bebc523a01a8868cb"
+  },
+  "status": "DRAFT_NOT_LOCKED",
+  "strict_pit": "INCONCLUSIVE",
+  "tables": {
+    "calibration": "800f50c64917cab9afa1c5d430132ca08a8ecaff1925d86ffffa76cf61304ade",
+    "coverage": "822f9ebf0b44c21caf9dc514013dc5af6dd34c73bebdb5ac6214ff23a39e7c05",
+    "deletions": "662ca4d73b94d783b01e05f0a911bec959965273db8cbf1dc0e6698fb2fc40a6",
+    "distance": "687b9303c2f7f315d216a6f3226a846412023dd7b104fa1ca4e070c67e262ece",
+    "duration": "320384825c528551f4bd7cf3a1b9920bd30e1f5000f30fa575de3bc9daa28ba8",
+    "dynamic": "6581e6457a9ff1995c1e0dbeff308337ba48e008ae35a6bcd415d39d0a25577e",
+    "fixed745": "9eb9c7c5d94c8b1e5d22dbd20f52d7125931d043fec555149cb87a82b5f8842f",
+    "folds": "839060a1998cc570fb6d2383cf32de5b27855578d82e9aea36df1ff67fc4aa6a",
+    "long33": "b67fdfdd5ef758f6ebc5a902918bfa40b39494881e2ad6c94381f8b6f2cf5445",
+    "models": "14ea2cc8dbbda583593128c11693825e13c7dd4aef16df09b045e1ef9c438ff3",
+    "paths": "248384f9e74bfa44198f2f1fbcd4edea776577c1a4121941c3707cc089b50e16",
+    "percent": "939dd8cc0930645756544f526fa9cfeba4538eebaaf9184de830e7b424694af2",
+    "power": "ae3d0a50011097330bf0abafe4ab9f7786b14807773b1746941fcd039967847e",
+    "quota": "0e2fb14340338706334fb5efe4f2d5614c6e62f00bdeb3069572e1eb77889d68",
+    "shifts": "38f6cf3989e83c8a21fcda7f2ad6207f0260286234436797af9f24761b6fbafa",
+    "stability": "817ffd7495afdac376b852544929d6010278b7eda4ec81a686e38c5ad9626ff1",
+    "survival": "4ab7f71c0f7eebb74beb5bc8c98eb235d2f6e5c3d8fc464dc45ef3b2468264a5",
+    "tests": "1e59012f530d9037f6c8691c711bfda4e3dc3c1c1974b4bdc01aa97d3e728a72",
+    "union": "0e78875acfb823cf7561e7523367e281a82be9a23f67d49eba949e24b9ff2d68"
+  }
+}
