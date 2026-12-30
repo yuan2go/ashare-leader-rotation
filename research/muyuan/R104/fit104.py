@@ -1,0 +1,206 @@
+"""Year-forward training, purged sectors, strictly previous calibration."""
+
+import json
+import sys
+from pathlib import Path
+
+import data104 as c
+import numpy as np
+import pandas as pd
+from data104 import d
+from fit98 import fold_ids, mask_map
+from scipy.special import expit
+
+STUDIES = {
+    "Price": ("B", "Z", c.BASE, c.MORE),
+    "Lake": ("R", "I", c.BASE + c.MORE, d.IND),
+}
+MODES = ["Offset", "Free"]
+
+
+def nested(t, v):
+    # Use R103 daily columns as controls. Project later blocks in the training fold only.
+    from fit90 import standard
+
+    k = len(c.BASE)
+    u, w = d.project(t[:, :k], v[:, :k], len(c.prev.BASE + c.prev.MORE))
+    for end in [k + len(c.MORE), t.shape[1]]:
+        if end <= k:
+            continue
+        x = np.c_[np.ones(len(u)), u]
+        beta = np.linalg.lstsq(x, t[:, k:end], rcond=None)[0]
+        a, b = standard(
+            t[:, k:end] - x @ beta, v[:, k:end] - np.c_[np.ones(len(w)), w] @ beta
+        )
+        u, w = np.c_[u, a.clip(-5, 5)], np.c_[w, b.clip(-5, 5)]
+        k = end
+    return u, w
+
+
+def fit(g, lo, hi, cal, task, study, fixed, banned):
+    a = g[g.clock.eq(task[0])].reset_index(drop=True)
+    if task in ("KLoss", "K20"):
+        a["ready"] = a.readyW
+    else:
+        a["payoff"] = a.space
+    success = (a.payoff < 0) if task == "KLoss" else (a.payoff >= c.TASKS[task])
+    a["truth"] = success.astype(float).where(a.payoff.notna())
+    assert a.truth.notna().equals(a.ready.notna())
+    ref, arm, b, z = STUDIES[study]
+    test = (a.i >= lo) & a.pool.ne("HIST")
+    if study == "Lake":
+        test &= ~a.pool.str.startswith("JUL")
+    output = a.loc[
+        test,
+        [
+            "pool",
+            "code",
+            "sector",
+            "sw",
+            "i",
+            "stamp",
+            "watch",
+            "year",
+            "clock",
+            "j",
+            "ready",
+            "truth",
+            "payoff",
+            "filled",
+        ],
+    ].copy()
+    output["target"] = a.truth
+    output["task"] = task
+    output["study"] = study
+    models = [mode + k for mode in MODES for k in (ref, arm)]
+    fields = ["p", "q50", "q90"]
+    results = np.full((len(a), len(models), len(fields)), np.nan)
+    support = np.zeros(len(a), bool)
+    x = a[b + z].to_numpy(float)
+    y = np.where(a.ready < hi, a.truth, np.nan)
+    valid = np.isfinite(x).all(1)
+    if study == "Lake":
+        valid &= a.sw.notna().to_numpy()
+    i, ready, year, code = [a[k].to_numpy() for k in ["i", "ready", "year", "code"]]
+    trainset = a.pool.isin(["HIST", "ORIG"]).to_numpy() & valid & np.isfinite(y)
+    groups = fold_ids(a, np.flatnonzero(test & valid), fixed, banned)
+    cache = {}
+
+    def raw(yr, ban):
+        if (yr, ban) in cache:
+            return cache[yr, ban]
+        cut = cal.searchsorted(f"{yr}-01-01")
+        tr = np.flatnonzero(
+            trainset & (i + 60 < cut) & (ready < cut) & ~np.isin(code, ban)
+        )
+        assert d.L.MY not in code[tr] and not set(ban) & set(code[tr])
+        te = np.flatnonzero((year == yr) & valid)
+        pre = np.full((len(te), 2), np.nan)
+        if len(te) and d.enough(y[tr]):
+            u, v = nested(x[tr], x[te])
+            for j, k in enumerate([len(b), len(b + z)]):
+                w = d.train(np.c_[np.ones(len(tr)), u[:, :k]], y[tr])
+                pre[:, j] = v[:, :k] @ w[1:] + w[0]
+        cache[yr, ban] = tr, te, pre
+        return tr, te, pre
+
+    logs = []
+    for (yr, ban), rows in groups.items():
+        tr, te, p = raw(yr, ban)
+        assert not set(code[rows]) & set(code[tr])
+        assert not set(a.sw.iloc[rows].dropna()) & set(a.sw.iloc[tr].dropna())
+        inner = np.full((len(a), 2), np.nan)
+        for earlier in np.unique(year[tr]):
+            _, idx, past = raw(earlier, ban)
+            inner[idx] = past
+        h = tr[np.isfinite(inner[tr]).all(axis=1)]
+        loc = np.searchsorted(te, rows)
+        assert np.array_equal(te[loc], rows)
+        full = d.enough(y[tr], 1000, 50) and d.enough(y[h], 100, 20)
+        ok = d.enough(y[tr]) and d.enough(y[h])
+        support[rows] = full
+        if ok:
+            for j in [0, 1]:
+                params = d.maps(inner[h, j], y[h])
+                for m, mode in enumerate(MODES):
+                    alpha, beta = params[mode]
+                    past = expit(alpha + beta * inner[h, j])
+                    results[rows, 2 * m + j, 0] = expit(alpha + beta * p[loc, j])
+                    results[rows, 2 * m + j, 1:] = np.quantile(past, [0.5, 0.9])
+        low_n = low_hit = 0
+        low_prob = np.nan
+        if ok:
+            alpha, beta = d.maps(inner[h, 1], y[h])["Offset"]
+            probs = expit(alpha + beta * inner[h, 1])
+            low = probs <= np.quantile(probs, 0.2)
+            low_n = int(low.sum())
+            low_hit = int(y[h][low].sum())
+            low_prob = probs[low].mean()
+        logs.append(
+            {
+                "year": yr,
+                "task": task,
+                "study": study,
+                "ban": len(ban),
+                "inner_low_n": low_n,
+                "inner_low_hit": low_hit,
+                "inner_low_prob": low_prob,
+                "test": len(rows),
+                "n": len(tr),
+                "positive": int(y[tr].sum()),
+                "inner": len(h),
+                "inner_pos": int(y[h].sum()),
+                "enough": int(ok),
+                "strict": int(full),
+            }
+        )
+    for j, name in enumerate(models):
+        for k, field in enumerate(fields):
+            output[field + name] = results[output.index, j, k]
+    output["full"] = support[output.index]
+    return output, logs
+
+
+def run(ev, o, dev):
+    if not dev:
+        c.verify(o)
+    root = d.split(o, dev)
+    cal = np.array(
+        json.loads((d.split(ev / "R98/v2", dev) / "calendar.json").read_bytes())
+    )
+    lo, hi = d.window("ORIG", cal, dev)
+    events = pd.read_parquet(root / "events.parquet")
+    if not dev:
+        hist = pd.read_parquet(o / "dev/events.parquet")
+        events = pd.concat(
+            [hist[hist.pool.isin(["ORIG", "HIST"])], events], ignore_index=True
+        )
+    # Include all test labels in evaluation, never use future outcomes in training.
+    assert dev or set(events[events.pool == "MY"].year) <= set(range(2023, 2027))
+    fixed, bans = mask_map(ev, np.unique(events.year))
+    scores = []
+    folds = []
+    for h in c.TIMES:
+        now = events[events.horizon == h].copy()
+        active = now.status == "OK"
+        now.loc[active, "i"] = now.loc[active, "idx"].astype(int)
+        now.loc[active, "stamp"] = now.loc[active, "day"]
+        now["year"] = now.stamp.str[:4].astype(int)
+        assert (now.loc[active, "stamp"] > now.loc[active, "watch"]).all()
+        for task in c.TASKS:
+            for study in STUDIES:
+                df, log = fit(now, lo, hi, cal, task, study, fixed, bans)
+                scores.append(df.assign(horizon=h))
+                folds.extend(dict(horizon=h, **z) for z in log)
+        print(root.name, h, len(scores[-2]), flush=True)
+    out = pd.concat(scores, ignore_index=True)
+    assert not out.duplicated(
+        ["pool", "code", "watch", "task", "study", "horizon"]
+    ).any()
+    out.to_parquet(root / "forecast.parquet", index=False)
+    pd.DataFrame(folds).to_csv(root / "folds.csv", index=False, lineterminator="\n")
+
+
+if __name__ == "__main__":
+    assert __debug__ and sys.argv[1] in ["dev", "eval"]
+    run(*map(Path, sys.argv[2:]), sys.argv[1] == "dev")
